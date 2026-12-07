@@ -159,7 +159,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
       uint8_t  lcd_rotation;  // Default: 0 (0=MADCTL 0x60, 1=0xA0 180-deg flip)
       uint8_t  lcd_invert;    // Default: 1 (1=INVON 0x21 for IPS, 0=INVOFF 0x20)
       uint8_t  lcd_bgr;       // Default: 0 (0=RGB, 1=BGR MADCTL bit3)
-      uint8_t  reserved[16];  // Zero-padded to 64 bytes
+      uint8_t  reserved[14];  // Zero-padded to 64 bytes
       uint32_t crc32;         // IEEE 802.3 CRC32 over bytes 0..59
   } DeviceConfig_t; // Exact 64 bytes
   ```

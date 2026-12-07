@@ -1,0 +1,90 @@
+#ifndef FW_LAYOUT_H
+#define FW_LAYOUT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* Internal STM32F103C8T6 Flash layout (64 KB total) */
+#define BL_FLASH_ORIGIN        0x08000000UL
+#define BL_MAX_SIZE            4096U
+#define APP_FLASH_ORIGIN       0x08001000UL
+#define APP_MAX_SIZE           61440U
+#define INT_FLASH_PAGE_SIZE    1024U
+#define INT_FLASH_END          0x08010000UL
+
+/* External W25Q80 SPI NOR Flash layout (1024 KB = 256 * 4 KB sectors) */
+#define W25Q_PAGE_SIZE             256U
+#define W25Q_SECTOR_SIZE           4096U
+#define W25Q_TOTAL_SIZE            (1024UL * 1024UL)
+
+#define W25Q_OTA_IMG_ADDR          0x000000UL
+#define W25Q_OTA_IMG_SECTORS       15U
+#define W25Q_OTA_HDR_ADDR          0x00F000UL
+
+#define W25Q_CFG_A_ADDR            0x010000UL
+#define W25Q_CFG_B_ADDR            0x011000UL
+
+#define W25Q_LOG_START_ADDR        0x012000UL
+#define W25Q_LOG_SECTOR_COUNT      238U
+#define W25Q_LOG_RECORDS_PER_PAGE  (W25Q_PAGE_SIZE / sizeof(HistRecord_t))
+#define W25Q_LOG_RECORDS_PER_SECTOR (W25Q_SECTOR_SIZE / sizeof(HistRecord_t))
+
+/* OTA header & state definitions */
+#define OTA_MAGIC       0x4F544131UL /* "OTA1" */
+#define OTA_STATE_EMPTY 0xFFFFFFFFUL
+#define OTA_STATE_STAGED 0x53544147UL /* "STAG" */
+#define OTA_STATE_DONE  0x444F4E45UL /* "DONE" */
+#define OTA_STATE_FAIL  0x4641494CUL /* "FAIL" */
+
+/* Config magic */
+#define CFG_MAGIC       0x43464731UL /* "CFG1" */
+
+/* Firmware version constant */
+#define FW_VERSION_U32  0x00010000UL /* v1.0.0 */
+#define BL_VERSION_U16  0x0100U      /* v1.0 */
+
+typedef struct __attribute__((packed)) {
+  uint32_t magic;
+  uint32_t version;
+  uint32_t image_size;
+  uint32_t image_crc32;
+  uint32_t state;
+  uint32_t header_crc32;
+} OtaHeader_t;
+
+typedef struct __attribute__((packed)) {
+  uint32_t magic;
+  uint32_t seq;
+  uint32_t shunt_uohm;
+  uint32_t v_gain_ppm;
+  int32_t  v_offset_mv;
+  uint32_t i_gain_ppm;
+  int32_t  i_offset_ma;
+  uint32_t ovp_mv;
+  uint32_t ocp_ma;
+  int16_t  otp_01c;
+  uint16_t vp_min_mv;
+  uint16_t vp_max_mv;
+  uint8_t  backlight_pct;
+  uint8_t  lcd_rotation;
+  uint8_t  lcd_invert;
+  uint8_t  lcd_bgr;
+  uint8_t  reserved[14];
+  uint32_t crc32;
+} DeviceConfig_t;
+
+typedef struct __attribute__((packed)) {
+  uint32_t seq;
+  uint32_t uptime_100ms;
+  int32_t  current_ma;
+  uint16_t voltage_mv;
+  int16_t  temp_01c;
+} HistRecord_t;
+
+_Static_assert(sizeof(OtaHeader_t) == 24U, "OtaHeader_t must be 24 bytes");
+_Static_assert(offsetof(OtaHeader_t, header_crc32) == 20U, "header_crc32 offset");
+_Static_assert(sizeof(DeviceConfig_t) == 64U, "DeviceConfig_t must be 64 bytes");
+_Static_assert(offsetof(DeviceConfig_t, crc32) == 60U, "crc32 offset");
+_Static_assert(sizeof(HistRecord_t) == 16U, "HistRecord_t must be 16 bytes");
+
+#endif /* FW_LAYOUT_H */
