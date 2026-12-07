@@ -29,6 +29,8 @@ set(F1_CMSIS_INCS
 add_executable(bootloader
     Bootloader/Src/startup_bl.s
     Bootloader/Src/bl_main.c
+    Bootloader/Src/bl_ota.c
+    Common/Src/fw_crc.c
 )
 target_include_directories(bootloader PRIVATE
     ${F1_CMSIS_INCS}
