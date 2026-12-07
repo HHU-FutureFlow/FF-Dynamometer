@@ -117,8 +117,8 @@ static void fmt_temp(int16_t temp_01c, char out[8]) {
   out[n] = '\0';
 }
 
-void ui_format_model(const MeterSnapshot_t *snap, bool usb_connected,
-                     bool log_active, UiRenderModel_t *out) {
+void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
+                     bool usb_connected, bool log_active, UiRenderModel_t *out) {
   memset(out, 0, sizeof(*out));
   if (!snap) return;
 
@@ -151,7 +151,7 @@ void ui_format_model(const MeterSnapshot_t *snap, bool usb_connected,
   fmt_energy(snap->mah, snap->mwh, out->energy_str);
   fmt_temp(snap->temp_01c, out->temp_str);
 
-  if (snap->temp_01c >= 600) {
+  if (snap->temp_01c >= otp_01c) {
     out->temp_color = COLOR_RED;
   } else if (snap->temp_01c >= 500) {
     out->temp_color = COLOR_ORANGE;
@@ -294,9 +294,10 @@ void ui_frme_init(void) {
   st7789_fill_rect(256U, 132U, 2U, 34U, COLOR_TILE_EDGE);
 }
 
-void ui_frme_render(const MeterSnapshot_t *snap, bool usb_connected, bool log_active) {
+void ui_frme_render(const MeterSnapshot_t *snap, int16_t otp_01c,
+                    bool usb_connected, bool log_active) {
   UiRenderModel_t cur;
-  ui_format_model(snap, usb_connected, log_active, &cur);
+  ui_format_model(snap, otp_01c, usb_connected, log_active, &cur);
 
   if (!g_has_prev || strcmp(cur.u_str, g_prev.u_str) != 0) {
     draw_big_str(98U, 9U, 150U, cur.u_str, COLOR_WHITE);

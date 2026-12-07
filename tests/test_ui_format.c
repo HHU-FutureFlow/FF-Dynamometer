@@ -1,6 +1,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "meter_engine.h"
+#include "st7789.h"
 #include "test_assert.h"
 #include "ui_frme.h"
 
@@ -20,7 +21,7 @@ int main(void) {
       .vp_pct = 69U,
   };
   UiRenderModel_t m;
-  ui_format_model(&s, false, true, &m);
+  ui_format_model(&s, 600, false, true, &m);
 
   TEST_ASSERT_EQ_STR(m.u_str, "11.920");
   TEST_ASSERT_EQ_STR(m.i_str, "50.017");
@@ -39,7 +40,7 @@ int main(void) {
   s.ui_state = METER_STATE_RUN;
   s.badge_code = METER_BADGE_NONE;
   s.temp_01c = 310;
-  ui_format_model(&s, true, true, &m);
+  ui_format_model(&s, 600, true, true, &m);
   TEST_ASSERT_EQ_STR(m.i_str, "NULL");
   TEST_ASSERT_EQ_STR(m.p_str, "NULL");
   TEST_ASSERT_EQ_STR(m.tile1, "");
@@ -54,12 +55,17 @@ int main(void) {
   s.voltage_mv = 25000U;
   s.current_ma = -12345;
   s.power_mw = -1254800; /* 1254.8 W */
-  ui_format_model(&s, false, false, &m);
+  ui_format_model(&s, 600, false, false, &m);
   TEST_ASSERT_EQ_STR(m.i_str, "12.345");
   TEST_ASSERT_EQ_STR(m.p_str, "1254.8");
   TEST_ASSERT_EQ_STR(m.tile1, "<<<");
   TEST_ASSERT_EQ_STR(m.tile2, "");
   TEST_ASSERT_EQ_STR(m.tile3, "");
+
+  /* Custom otp_01c = 450 (45.0C) -> temp_01c = 460 must turn COLOR_RED */
+  s.temp_01c = 460;
+  ui_format_model(&s, 450, false, false, &m);
+  TEST_ASSERT_EQ_U32(m.temp_color, COLOR_RED);
 
   TEST_SUMMARY("test_ui_format");
 }

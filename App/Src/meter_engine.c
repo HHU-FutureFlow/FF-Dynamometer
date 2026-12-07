@@ -60,6 +60,7 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
   m->win_cnt++;
 
   uint32_t abs_i = abs_u32(i_ma);
+  if (dt_ms > 100U) dt_ms = 100U;
   if (abs_i >= 10U && dt_ms > 0U) {
     uint64_t abs_p_mw = ((uint64_t)v_mv * (uint64_t)abs_i) / 1000ULL;
     m->uas_acc += (uint64_t)abs_i * (uint64_t)dt_ms;

@@ -6,6 +6,7 @@
 USBD_HandleTypeDef hUsbDeviceFS;
 static UsbProto_t *g_proto = NULL;
 static uint8_t g_rx_pkt[CDC_DATA_FS_MAX_PACKET_SIZE];
+static uint8_t g_tx_dma_buf[7U + USB_PROTO_MAX_PAYLOAD];
 
 static USBD_CDC_LineCodingTypeDef g_linecoding = {
     115200U,
@@ -88,7 +89,8 @@ void usb_cdc_device_init(UsbProto_t *proto) {
 }
 
 int usb_cdc_tx_send(const uint8_t *buf, size_t len) {
-  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || !hUsbDeviceFS.pClassData) {
+  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || !hUsbDeviceFS.pClassData ||
+      !buf || len == 0U || len > sizeof(g_tx_dma_buf)) {
     return -1;
   }
   USBD_CDC_HandleTypeDef *hcdc = (USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
@@ -98,8 +100,17 @@ int usb_cdc_tx_send(const uint8_t *buf, size_t len) {
       return -1;
     }
   }
-  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, (uint8_t *)buf, (uint16_t)len);
+  memcpy(g_tx_dma_buf, buf, len);
+  USBD_CDC_SetTxBuffer(&hUsbDeviceFS, g_tx_dma_buf, (uint16_t)len);
   return (USBD_CDC_TransmitPacket(&hUsbDeviceFS) == USBD_OK) ? 0 : -1;
+}
+
+bool usb_cdc_tx_is_busy(void) {
+  if (hUsbDeviceFS.dev_state != USBD_STATE_CONFIGURED || !hUsbDeviceFS.pClassData) {
+    return true;
+  }
+  const USBD_CDC_HandleTypeDef *hcdc = (const USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
+  return (hcdc->TxState != 0U);
 }
 
 bool usb_cdc_is_configured(void) {

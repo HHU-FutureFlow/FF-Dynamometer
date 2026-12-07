@@ -122,5 +122,12 @@ int main(void) {
   meter_get_snapshot_100ms(&m, &s);
   TEST_ASSERT_EQ_U32(s.vp_pct, 0U);
 
+  /* Long stall dt_ms = 30000 ms (e.g., LOG_CLEAR) must cap dt_ms <= 100 ms */
+  default_cfg(&cfg);
+  meter_init(&m, &cfg);
+  meter_step_10ms(&m, 200, 8000, true, 250, true, 30000U); /* 1000mA, 10V */
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT_EQ_U32(s.mah, 0U); /* <= 100ms * 1000mA < 1 mAh (not 8 mAh!) */
+
   TEST_SUMMARY("test_meter_engine");
 }

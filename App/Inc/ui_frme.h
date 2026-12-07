@@ -23,12 +23,13 @@ typedef struct {
   uint16_t    tile3_color;
 } UiRenderModel_t;
 
-void ui_format_model(const MeterSnapshot_t *snap, bool usb_connected,
-                     bool log_active, UiRenderModel_t *out);
+void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
+                     bool usb_connected, bool log_active, UiRenderModel_t *out);
 
 #ifndef UI_HOST_TEST
 void ui_frme_init(void);
-void ui_frme_render(const MeterSnapshot_t *snap, bool usb_connected, bool log_active);
+void ui_frme_render(const MeterSnapshot_t *snap, int16_t otp_01c,
+                    bool usb_connected, bool log_active);
 #endif
 
 #endif /* UI_FRME_H */

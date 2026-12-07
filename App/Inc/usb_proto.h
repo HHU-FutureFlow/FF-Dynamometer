@@ -39,6 +39,7 @@ typedef struct {
   HistLogger_t     *hist;
   DeviceConfig_t   *cfg;
   int  (*tx_send)(const uint8_t *data, size_t len);
+  bool (*tx_is_busy)(void);
   void (*get_live)(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t *keys_raw);
   void (*apply_cfg)(const DeviceConfig_t *cfg);
   void (*energy_reset)(void);

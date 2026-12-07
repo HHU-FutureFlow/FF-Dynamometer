@@ -386,6 +386,7 @@ void usb_proto_poll(UsbProto_t *p) {
 void usb_proto_send_live(UsbProto_t *p, const MeterSnapshot_t *snap,
                          uint32_t uptime_100ms, uint32_t log_seq, uint8_t keys_raw) {
   if (!p || !p->stream_enabled || !snap) return;
+  if (p->ops.tx_is_busy && p->ops.tx_is_busy()) return;
   uint8_t rsp[33];
   rsp[0] = USB_ST_OK;
   fill_live_payload(&rsp[1], snap, uptime_100ms, log_seq, keys_raw);

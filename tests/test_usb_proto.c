@@ -44,6 +44,12 @@ static const FlashDev_t g_dev = {
     .jedec_id = sim_jedec,
 };
 
+static bool    g_tx_busy = false;
+
+static bool mock_tx_is_busy(void) {
+  return g_tx_busy;
+}
+
 static int mock_tx(const uint8_t *data, size_t len) {
   if (g_tx_len + len > sizeof(g_tx_buf)) return -1;
   memcpy(&g_tx_buf[g_tx_len], data, len);
@@ -103,6 +109,7 @@ int main(void) {
       .hist = &g_log,
       .cfg = &g_cfg,
       .tx_send = mock_tx,
+      .tx_is_busy = mock_tx_is_busy,
       .get_live = mock_get_live,
       .apply_cfg = mock_apply_cfg,
       .energy_reset = mock_energy_reset,
@@ -217,6 +224,15 @@ int main(void) {
   TEST_ASSERT_EQ_U32(hdr.state, OTA_STATE_STAGED);
   TEST_ASSERT_EQ_U32(hdr.image_crc32, ota_crc);
   TEST_ASSERT_EQ_U32(hdr.image_size, sz);
+
+  /* 6. Live stream drops cleanly when tx_is_busy() == true (prevents 20ms stall) */
+  g_tx_len = 0U;
+  g_tx_busy = true;
+  usb_proto_send_live(&proto, &g_live_snap, 100U, 1U, 0U);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 0U);
+  g_tx_busy = false;
+  usb_proto_send_live(&proto, &g_live_snap, 101U, 2U, 0U);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 7U + 33U);
 
   TEST_SUMMARY("test_usb_proto");
 }

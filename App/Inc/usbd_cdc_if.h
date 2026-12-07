@@ -9,6 +9,7 @@
 
 void usb_cdc_device_init(UsbProto_t *proto);
 int  usb_cdc_tx_send(const uint8_t *buf, size_t len);
+bool usb_cdc_tx_is_busy(void);
 bool usb_cdc_is_configured(void);
 
 #endif /* __USBD_CDC_IF_H */

@@ -104,6 +104,7 @@ int main(void) {
       .hist = &g_hist,
       .cfg = &g_cfg,
       .tx_send = usb_cdc_tx_send,
+      .tx_is_busy = usb_cdc_tx_is_busy,
       .get_live = proto_get_live,
       .apply_cfg = proto_apply_cfg,
       .energy_reset = proto_energy_reset,
@@ -124,6 +125,7 @@ int main(void) {
     if ((now - t10) >= 10U) {
       uint32_t dt = now - t10;
       t10 = now;
+      if (dt > 100U) dt = 100U;
       int16_t shunt_raw = 0;
       uint16_t bus_raw = 0;
       bool ina_ok = (ina226_read_raw(&hi2c1, &shunt_raw, &bus_raw) == 0);
@@ -151,7 +153,7 @@ int main(void) {
                          g_snap.voltage_mv, g_snap.temp_01c);
       }
 
-      ui_frme_render(&g_snap, usb_cdc_is_configured(), g_flash_ok);
+      ui_frme_render(&g_snap, g_cfg.otp_01c, usb_cdc_is_configured(), g_flash_ok);
 
       uint32_t o = 0U, n = 0U, c = 0U;
       hist_get_info(&g_hist, &o, &n, &c);
