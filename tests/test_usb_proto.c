@@ -1,0 +1,222 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#include "config_store.h"
+#include "fw_crc.h"
+#include "fw_layout.h"
+#include "hist_logger.h"
+#include "meter_engine.h"
+#include "test_assert.h"
+#include "usb_proto.h"
+
+static uint8_t g_w25q[W25Q_TOTAL_SIZE];
+static uint8_t g_tx_buf[2048];
+static size_t  g_tx_len = 0;
+static bool    g_reset_called = false;
+static bool    g_energy_reset_called = false;
+static DeviceConfig_t g_cfg;
+static HistLogger_t g_log;
+static MeterSnapshot_t g_live_snap;
+
+static int sim_read(uint32_t addr, uint8_t *buf, size_t len) {
+  if (addr + len > sizeof(g_w25q)) return -1;
+  memcpy(buf, &g_w25q[addr], len);
+  return 0;
+}
+static int sim_page_prog(uint32_t addr, const uint8_t *buf, size_t len) {
+  if (addr + len > sizeof(g_w25q) || len == 0 || len > W25Q_PAGE_SIZE) return -1;
+  for (size_t i = 0; i < len; i++) g_w25q[addr + i] &= buf[i];
+  return 0;
+}
+static int sim_erase_start(uint32_t addr) {
+  if ((addr % W25Q_SECTOR_SIZE) != 0 || addr + W25Q_SECTOR_SIZE > sizeof(g_w25q)) return -1;
+  memset(&g_w25q[addr], 0xFF, W25Q_SECTOR_SIZE);
+  return 0;
+}
+static bool sim_is_busy(void) { return false; }
+static uint32_t sim_jedec(void) { return 0xEF4014UL; }
+
+static const FlashDev_t g_dev = {
+    .read = sim_read,
+    .page_prog = sim_page_prog,
+    .sector_erase_start = sim_erase_start,
+    .is_busy = sim_is_busy,
+    .jedec_id = sim_jedec,
+};
+
+static int mock_tx(const uint8_t *data, size_t len) {
+  if (g_tx_len + len > sizeof(g_tx_buf)) return -1;
+  memcpy(&g_tx_buf[g_tx_len], data, len);
+  g_tx_len += len;
+  return 0;
+}
+
+static void mock_get_live(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t *keys_raw) {
+  *snap = g_live_snap;
+  *uptime_100ms = 42U;
+  *keys_raw = 0x03U;
+}
+
+static void mock_apply_cfg(const DeviceConfig_t *cfg) {
+  g_cfg = *cfg;
+}
+
+static void mock_energy_reset(void) {
+  g_energy_reset_called = true;
+}
+
+static void mock_request_reset(void) {
+  g_reset_called = true;
+}
+
+static size_t build_frame(uint8_t cmd, const uint8_t *payload, uint16_t len, uint8_t *out) {
+  out[0] = 0xAAU;
+  out[1] = 0x55U;
+  out[2] = cmd;
+  out[3] = (uint8_t)(len & 0xFFU);
+  out[4] = (uint8_t)(len >> 8U);
+  if (len > 0U && payload) memcpy(&out[5], payload, len);
+  uint16_t crc = fw_crc16_ccitt(&out[2], (size_t)len + 3U);
+  out[5U + len] = (uint8_t)(crc & 0xFFU);
+  out[6U + len] = (uint8_t)(crc >> 8U);
+  return (size_t)len + 7U;
+}
+
+static uint16_t rd_u16(const uint8_t *p) {
+  return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8U);
+}
+static uint32_t rd_u32(const uint8_t *p) {
+  return (uint32_t)p[0] | ((uint32_t)p[1] << 8U) | ((uint32_t)p[2] << 16U) | ((uint32_t)p[3] << 24U);
+}
+
+int main(void) {
+  memset(g_w25q, 0xFF, sizeof(g_w25q));
+  config_defaults(&g_cfg);
+  hist_init(&g_log, &g_dev);
+  memset(&g_live_snap, 0, sizeof(g_live_snap));
+  g_live_snap.voltage_mv = 12345U;
+  g_live_snap.current_ma = -2500;
+  g_live_snap.power_mw = -30862;
+
+  UsbProtoOps_t ops = {
+      .flash = &g_dev,
+      .hist = &g_log,
+      .cfg = &g_cfg,
+      .tx_send = mock_tx,
+      .get_live = mock_get_live,
+      .apply_cfg = mock_apply_cfg,
+      .energy_reset = mock_energy_reset,
+      .request_reset = mock_request_reset,
+      .uid96 = {0x11, 0x22, 0x33},
+  };
+  UsbProto_t proto;
+  usb_proto_init(&proto, &ops);
+
+  uint8_t pkt[320];
+
+  /* 1. GET_INFO */
+  g_tx_len = 0U;
+  size_t n = build_frame(USB_CMD_GET_INFO, NULL, 0U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT(g_tx_len == 7U + 32U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[2], USB_CMD_GET_INFO | 0x80U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  /* jedec_id at rsp payload offset 19..21 (frame offset 24..26) */
+  uint32_t jedec = (uint32_t)g_tx_buf[5 + 19] | ((uint32_t)g_tx_buf[5 + 20] << 8U) |
+                   ((uint32_t)g_tx_buf[5 + 21] << 16U);
+  TEST_ASSERT_EQ_U32(jedec, 0xEF4014UL);
+
+  /* 2. Fragmented + leading noise (ending with 0xAA!) + coalesced frames */
+  g_tx_len = 0U;
+  uint8_t noise_and_two[64];
+  noise_and_two[0] = 0x11U;
+  noise_and_two[1] = 0xAAU;
+  noise_and_two[2] = 0xAAU; /* Sync must still lock onto noise_and_two[2..3] = AA 55! */
+  size_t f1_len = build_frame(USB_CMD_GET_LIVE, NULL, 0U, &noise_and_two[2]);
+  uint8_t en = 1U;
+  size_t f2_len = build_frame(USB_CMD_STREAM_CTRL, &en, 1U, &noise_and_two[2 + f1_len]);
+  size_t total_rx = 2U + f1_len + f2_len;
+  usb_proto_feed_rx(&proto, noise_and_two, 5U);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 0U); /* Not complete yet */
+  usb_proto_feed_rx(&proto, &noise_and_two[5], total_rx - 5U);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, (7U + 33U) + (7U + 1U));
+  TEST_ASSERT_EQ_U32(g_tx_buf[2], USB_CMD_GET_LIVE | 0x80U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  TEST_ASSERT_EQ_U32(rd_u16(&g_tx_buf[5 + 5]), 12345U); /* voltage_mv */
+  TEST_ASSERT_EQ_U32(g_tx_buf[7 + 33 + 2], USB_CMD_STREAM_CTRL | 0x80U);
+  TEST_ASSERT(proto.stream_enabled);
+
+  /* 3. Bad CRC frame -> BAD_CRC response and clean recovery */
+  g_tx_len = 0U;
+  n = build_frame(USB_CMD_GET_INFO, NULL, 0U, pkt);
+  pkt[n - 1U] ^= 0xFFU;
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 8U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_BAD_CRC);
+
+  /* 4. CFG_SET valid & invalid length */
+  g_tx_len = 0U;
+  uint8_t bad_cfg[10] = {0};
+  n = build_frame(USB_CMD_CFG_SET, bad_cfg, 10U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_BAD_PARAM);
+
+  g_tx_len = 0U;
+  DeviceConfig_t new_cfg = g_cfg;
+  new_cfg.backlight_pct = 55U;
+  n = build_frame(USB_CMD_CFG_SET, (const uint8_t *)&new_cfg, sizeof(new_cfg), pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  TEST_ASSERT_EQ_U32(g_cfg.backlight_pct, 55U);
+
+  /* 5. Full OTA flow (600 bytes = 2*256 + 88) */
+  uint8_t ota_img[600];
+  for (size_t i = 0; i < sizeof(ota_img); i++) ota_img[i] = (uint8_t)(i ^ 0x5AU);
+  uint32_t ota_crc = fw_crc32(ota_img, sizeof(ota_img));
+  uint8_t beg[12];
+  uint32_t sz = sizeof(ota_img), ver = 0x00010100UL;
+  memcpy(&beg[0], &sz, 4U);
+  memcpy(&beg[4], &ota_crc, 4U);
+  memcpy(&beg[8], &ver, 4U);
+
+  g_tx_len = 0U;
+  n = build_frame(USB_CMD_OTA_BEGIN, beg, 12U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+
+  for (uint32_t off = 0U; off < sz; off += 256U) {
+    uint16_t chunk = (sz - off > 256U) ? 256U : (uint16_t)(sz - off);
+    uint8_t dp[260];
+    memcpy(&dp[0], &off, 4U);
+    memcpy(&dp[4], &ota_img[off], chunk);
+    g_tx_len = 0U;
+    n = build_frame(USB_CMD_OTA_DATA, dp, (uint16_t)(4U + chunk), pkt);
+    usb_proto_feed_rx(&proto, pkt, n);
+    usb_proto_poll(&proto);
+    TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+    TEST_ASSERT_EQ_U32(rd_u32(&g_tx_buf[6]), off + chunk);
+  }
+
+  g_tx_len = 0U;
+  n = build_frame(USB_CMD_OTA_COMMIT, NULL, 0U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  TEST_ASSERT(g_reset_called);
+
+  OtaHeader_t hdr;
+  sim_read(W25Q_OTA_HDR_ADDR, (uint8_t *)&hdr, sizeof(hdr));
+  TEST_ASSERT_EQ_U32(hdr.magic, OTA_MAGIC);
+  TEST_ASSERT_EQ_U32(hdr.state, OTA_STATE_STAGED);
+  TEST_ASSERT_EQ_U32(hdr.image_crc32, ota_crc);
+  TEST_ASSERT_EQ_U32(hdr.image_size, sz);
+
+  TEST_SUMMARY("test_usb_proto");
+}
