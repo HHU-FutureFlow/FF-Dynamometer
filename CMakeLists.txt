@@ -76,6 +76,27 @@ set(HAL_SRCS
     Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_ll_usb.c
 )
 
+set(APP_SRCS
+    App/Src/w25q80.c
+    App/Src/config_store.c
+    App/Src/hist_logger.c
+    App/Src/ina226.c
+    App/Src/lm75bd.c
+    App/Src/meter_engine.c
+    App/Src/st7789.c
+    App/Src/ui_fonts.c
+    App/Src/ui_frme.c
+    App/Src/usb_proto.c
+    App/Src/usbd_conf.c
+    App/Src/usbd_desc.c
+    App/Src/usbd_cdc_if.c
+    Common/Src/fw_crc.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_core.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ctlreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Core/Src/usbd_ioreq.c
+    Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Src/usbd_cdc.c
+)
+
 add_executable(app
     Core/Src/startup_stm32f103xb.s
     Core/Src/main.c
@@ -84,6 +105,7 @@ add_executable(app
     Core/Src/system_stm32f1xx.c
     Core/Src/syscalls.c
     Core/Src/sysmem.c
+    ${APP_SRCS}
     ${HAL_SRCS}
 )
 target_include_directories(app PRIVATE

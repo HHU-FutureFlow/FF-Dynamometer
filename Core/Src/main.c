@@ -1,13 +1,248 @@
 #include "main.h"
+#include "board_pins.h"
+#include "config_store.h"
+#include "fw_layout.h"
+#include "hist_logger.h"
+#include "ina226.h"
+#include "lm75bd.h"
+#include "meter_engine.h"
+#include "st7789.h"
+#include "ui_frme.h"
+#include "usb_proto.h"
+#include "usbd_cdc_if.h"
+#include "w25q80.h"
+#include <string.h>
+
+I2C_HandleTypeDef hi2c1;
+SPI_HandleTypeDef hspi2;
+TIM_HandleTypeDef htim2;
+
+static const FlashDev_t *g_flash = NULL;
+static DeviceConfig_t    g_cfg;
+static HistLogger_t      g_hist;
+static MeterEngine_t     g_meter;
+static MeterSnapshot_t   g_snap;
+static UsbProto_t        g_usb_proto;
+static uint32_t          g_uptime_100ms = 0U;
+static bool              g_flash_ok = false;
 
 void SystemClock_Config(void);
+static void MX_GPIO_Init(void);
+static void MX_I2C1_Init(void);
+static void MX_SPI2_Init(void);
+static void MX_TIM2_Init(void);
+
+static uint8_t read_keys_raw(void) {
+  uint8_t k = 0U;
+  if (HAL_GPIO_ReadPin(KEY1_PORT, KEY1_PIN) == GPIO_PIN_RESET) k |= 0x01U;
+  if (HAL_GPIO_ReadPin(KEY2_PORT, KEY2_PIN) == GPIO_PIN_RESET) k |= 0x02U;
+  return k;
+}
+
+static void proto_get_live(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t *keys_raw) {
+  if (snap) *snap = g_snap;
+  if (uptime_100ms) *uptime_100ms = g_uptime_100ms;
+  if (keys_raw) *keys_raw = read_keys_raw();
+}
+
+static void proto_apply_cfg(const DeviceConfig_t *cfg) {
+  static uint8_t prev_rot = 0xFFU, prev_inv = 0xFFU, prev_bgr = 0xFFU;
+  meter_update_cfg(&g_meter, cfg);
+  if (cfg->lcd_rotation != prev_rot || cfg->lcd_invert != prev_inv || cfg->lcd_bgr != prev_bgr) {
+    prev_rot = cfg->lcd_rotation;
+    prev_inv = cfg->lcd_invert;
+    prev_bgr = cfg->lcd_bgr;
+    st7789_init(cfg->lcd_rotation, cfg->lcd_invert, cfg->lcd_bgr);
+    ui_frme_init();
+  }
+  st7789_set_backlight(cfg->backlight_pct);
+}
+
+static void proto_energy_reset(void) {
+  meter_reset_energy(&g_meter);
+}
+
+static void proto_request_reset(void) {
+  HAL_Delay(60U);
+  NVIC_SystemReset();
+}
 
 int main(void) {
   HAL_Init();
   SystemClock_Config();
+  MX_GPIO_Init();
+  MX_TIM2_Init();
+  MX_I2C1_Init();
+  MX_SPI2_Init();
+
+  st7789_set_backlight(0U);
+
+  g_flash = w25q80_init_and_get_dev(&hspi2);
+  uint32_t jedec = g_flash ? g_flash->jedec_id() : 0U;
+  g_flash_ok = (jedec != 0U && jedec != 0xFFFFFFUL);
+
+  if (g_flash_ok) {
+    (void)config_load(g_flash, &g_cfg);
+    hist_init(&g_hist, g_flash);
+  } else {
+    config_defaults(&g_cfg);
+    hist_init(&g_hist, NULL);
+  }
+
+  st7789_init(g_cfg.lcd_rotation, g_cfg.lcd_invert, g_cfg.lcd_bgr);
+  ui_frme_init();
+  st7789_set_backlight(g_cfg.backlight_pct);
+
+  (void)ina226_init(&hi2c1);
+  meter_init(&g_meter, &g_cfg);
+
+  int16_t last_temp = 0;
+  bool lm75_ok = (lm75bd_read_temp_01c(&hi2c1, &last_temp) == 0);
+
+  UsbProtoOps_t usb_ops = {
+      .flash = g_flash,
+      .hist = &g_hist,
+      .cfg = &g_cfg,
+      .tx_send = usb_cdc_tx_send,
+      .get_live = proto_get_live,
+      .apply_cfg = proto_apply_cfg,
+      .energy_reset = proto_energy_reset,
+      .request_reset = proto_request_reset,
+      .uid96 = {0},
+  };
+  memcpy(usb_ops.uid96, (const void *)UID_BASE, 12U);
+  usb_proto_init(&g_usb_proto, &usb_ops);
+  usb_cdc_device_init(&g_usb_proto);
+
+  uint32_t t10 = HAL_GetTick();
+  uint32_t t100 = t10;
+  uint32_t t500 = t10;
 
   while (1) {
+    uint32_t now = HAL_GetTick();
+
+    if ((now - t10) >= 10U) {
+      uint32_t dt = now - t10;
+      t10 = now;
+      int16_t shunt_raw = 0;
+      uint16_t bus_raw = 0;
+      bool ina_ok = (ina226_read_raw(&hi2c1, &shunt_raw, &bus_raw) == 0);
+      meter_step_10ms(&g_meter, shunt_raw, bus_raw, ina_ok, last_temp, lm75_ok, dt);
+    }
+
+    if ((now - t500) >= 500U) {
+      t500 = now;
+      int16_t t_tmp = 0;
+      lm75_ok = (lm75bd_read_temp_01c(&hi2c1, &t_tmp) == 0);
+      if (lm75_ok) last_temp = t_tmp;
+    }
+
+    if ((now - t100) >= 100U) {
+      t100 = now;
+      g_uptime_100ms++;
+
+      meter_get_snapshot_100ms(&g_meter, &g_snap);
+      if (!g_flash_ok) g_snap.status_flags |= METER_FLAG_ERR_FLASH;
+      else g_snap.status_flags |= METER_FLAG_LOG_ACTIVE;
+      if (g_usb_proto.stream_enabled) g_snap.status_flags |= METER_FLAG_USB_STREAM;
+
+      if (g_flash_ok) {
+        hist_push_sample(&g_hist, g_uptime_100ms, g_snap.current_ma,
+                         g_snap.voltage_mv, g_snap.temp_01c);
+      }
+
+      ui_frme_render(&g_snap, usb_cdc_is_configured(), g_flash_ok);
+
+      uint32_t o = 0U, n = 0U, c = 0U;
+      hist_get_info(&g_hist, &o, &n, &c);
+      usb_proto_send_live(&g_usb_proto, &g_snap, g_uptime_100ms, n, read_keys_raw());
+    }
+
+    usb_proto_poll(&g_usb_proto);
+    if (g_flash_ok) {
+      hist_poll(&g_hist);
+    }
   }
+}
+
+static void MX_GPIO_Init(void) {
+  __HAL_RCC_GPIOA_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+  /* LCD SPI pins: PA3=CS, PA4=DC, PA5=RES, PA6=SDA, PA7=SCL */
+  HAL_GPIO_WritePin(GPIOA, LCD_CS_PIN | LCD_RES_PIN, GPIO_PIN_SET);
+  HAL_GPIO_WritePin(GPIOA, LCD_DC_PIN | LCD_SDA_PIN | LCD_SCL_PIN, GPIO_PIN_RESET);
+  GPIO_InitTypeDef gi = {0};
+  gi.Pin = LCD_CS_PIN | LCD_DC_PIN | LCD_RES_PIN | LCD_SDA_PIN | LCD_SCL_PIN;
+  gi.Mode = GPIO_MODE_OUTPUT_PP;
+  gi.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(GPIOA, &gi);
+
+  /* W25Q80 CS (PB12) */
+  HAL_GPIO_WritePin(FLASH_CS_PORT, FLASH_CS_PIN, GPIO_PIN_SET);
+  gi.Pin = FLASH_CS_PIN;
+  gi.Mode = GPIO_MODE_OUTPUT_PP;
+  gi.Speed = GPIO_SPEED_FREQ_HIGH;
+  HAL_GPIO_Init(FLASH_CS_PORT, &gi);
+
+  /* KEY1 (PB0), KEY2 (PB1): external 10k pull-ups on board */
+  gi.Pin = KEY1_PIN | KEY2_PIN;
+  gi.Mode = GPIO_MODE_INPUT;
+  gi.Pull = GPIO_NOPULL;
+  HAL_GPIO_Init(GPIOB, &gi);
+}
+
+static void MX_I2C1_Init(void) {
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.ClockSpeed = 400000U;
+  hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c1.Init.OwnAddress1 = 0U;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0U;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+static void MX_SPI2_Init(void) {
+  hspi2.Instance = SPI2;
+  hspi2.Init.Mode = SPI_MODE_MASTER;
+  hspi2.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi2.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi2.Init.NSS = SPI_NSS_SOFT;
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2; /* 36MHz / 2 = 18MHz */
+  hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  if (HAL_SPI_Init(&hspi2) != HAL_OK) {
+    Error_Handler();
+  }
+}
+
+static void MX_TIM2_Init(void) {
+  htim2.Instance = TIM2;
+  htim2.Init.Prescaler = 71U; /* 72MHz / 72 = 1MHz */
+  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
+  htim2.Init.Period = 999U;   /* 1kHz PWM */
+  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
+  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
+  if (HAL_TIM_PWM_Init(&htim2) != HAL_OK) {
+    Error_Handler();
+  }
+  TIM_OC_InitTypeDef oc = {0};
+  oc.OCMode = TIM_OCMODE_PWM1;
+  oc.Pulse = 999U; /* Backlight OFF initially */
+  oc.OCPolarity = TIM_OCPOLARITY_HIGH;
+  oc.OCFastMode = TIM_OCFAST_DISABLE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim2, &oc, TIM_CHANNEL_3) != HAL_OK) {
+    Error_Handler();
+  }
+  (void)HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
 }
 
 void SystemClock_Config(void) {
