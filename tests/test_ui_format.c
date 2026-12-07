@@ -1,0 +1,65 @@
+#include <stdbool.h>
+#include <stdint.h>
+#include "meter_engine.h"
+#include "test_assert.h"
+#include "ui_frme.h"
+
+int main(void) {
+  MeterSnapshot_t s = {
+      .voltage_mv = 11920U,
+      .current_ma = 50017,
+      .power_mw = 596200,
+      .temp_01c = 580,
+      .mah = 1234U,
+      .mwh = 28450U,
+      .status_flags = METER_FLAG_OC,
+      .ui_state = METER_STATE_CAU,
+      .badge_code = METER_BADGE_OC,
+      .dir = METER_DIR_FWD,
+      .is_null = false,
+      .vp_pct = 69U,
+  };
+  UiRenderModel_t m;
+  ui_format_model(&s, false, true, &m);
+
+  TEST_ASSERT_EQ_STR(m.u_str, "11.920");
+  TEST_ASSERT_EQ_STR(m.i_str, "50.017");
+  TEST_ASSERT_EQ_STR(m.p_str, "596.20");
+  TEST_ASSERT_EQ_STR(m.vp_str, "VP > 069%");
+  TEST_ASSERT_EQ_STR(m.temp_str, "58");
+  TEST_ASSERT_EQ_STR(m.state_str, "CAU");
+  TEST_ASSERT_EQ_STR(m.tile1, ">>>");
+  TEST_ASSERT_EQ_STR(m.tile2, "!");
+  TEST_ASSERT_EQ_STR(m.tile3, "OC");
+  TEST_ASSERT_EQ_STR(m.energy_str, "1.23Ah 28.4Wh");
+
+  /* Deadband NULL */
+  s.is_null = true;
+  s.dir = METER_DIR_NONE;
+  s.ui_state = METER_STATE_RUN;
+  s.badge_code = METER_BADGE_NONE;
+  s.temp_01c = 310;
+  ui_format_model(&s, true, true, &m);
+  TEST_ASSERT_EQ_STR(m.i_str, "NULL");
+  TEST_ASSERT_EQ_STR(m.p_str, "NULL");
+  TEST_ASSERT_EQ_STR(m.tile1, "");
+  TEST_ASSERT_EQ_STR(m.tile2, "USB");
+  TEST_ASSERT_EQ_STR(m.tile3, "REC");
+  TEST_ASSERT_EQ_STR(m.temp_str, "31");
+  TEST_ASSERT_EQ_STR(m.state_str, "RUN");
+
+  /* P >= 1000 W auto-format & reverse current unsigned display */
+  s.is_null = false;
+  s.dir = METER_DIR_REV;
+  s.voltage_mv = 25000U;
+  s.current_ma = -12345;
+  s.power_mw = -1254800; /* 1254.8 W */
+  ui_format_model(&s, false, false, &m);
+  TEST_ASSERT_EQ_STR(m.i_str, "12.345");
+  TEST_ASSERT_EQ_STR(m.p_str, "1254.8");
+  TEST_ASSERT_EQ_STR(m.tile1, "<<<");
+  TEST_ASSERT_EQ_STR(m.tile2, "");
+  TEST_ASSERT_EQ_STR(m.tile3, "");
+
+  TEST_SUMMARY("test_ui_format");
+}
