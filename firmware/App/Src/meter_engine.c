@@ -22,6 +22,20 @@ void meter_reset_energy(MeterEngine_t *m) {
   m->mwh = 0U;
 }
 
+void meter_reset_stats(MeterEngine_t *m) {
+  if (!m) return;
+  meter_reset_energy(m);
+  m->has_stats = false;
+  m->v_min_mv = 0U;
+  m->v_max_mv = 0U;
+  m->i_max_ma = 0U;
+  m->p_max_mw = 0U;
+  m->t_max_01c = m->last_temp_01c;
+  m->p_sum_mw = 0ULL;
+  m->stat_cnt = 0U;
+  m->session_ms = 0U;
+}
+
 void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
                      bool ina_ok, int16_t temp_01c, bool lm75_ok, uint32_t dt_ms) {
   if (!m || !m->cfg) return;
@@ -31,6 +45,10 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
   } else {
     m->lm75_err_cnt = 0U;
     m->last_temp_01c = temp_01c;
+    if (!m->has_temp || temp_01c > m->t_max_01c) {
+      m->t_max_01c = temp_01c;
+      m->has_temp = true;
+    }
   }
 
   if (!ina_ok) {
@@ -60,9 +78,29 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
   m->win_cnt++;
 
   uint32_t abs_i = abs_u32(i_ma);
+  uint64_t abs_p_mw = ((uint64_t)v_mv * (uint64_t)abs_i) / 1000ULL;
+
   if (dt_ms > 100U) dt_ms = 100U;
+  m->session_ms += dt_ms;
+
+  /* Session peak / min / avg statistics */
+  if (!m->has_stats) {
+    m->has_stats = true;
+    m->v_min_mv = v_mv;
+    m->v_max_mv = v_mv;
+    m->i_max_ma = abs_i;
+    m->p_max_mw = (uint32_t)abs_p_mw;
+    if (m->has_temp) m->t_max_01c = m->last_temp_01c;
+  } else {
+    if (v_mv < m->v_min_mv) m->v_min_mv = v_mv;
+    if (v_mv > m->v_max_mv) m->v_max_mv = v_mv;
+    if (abs_i > m->i_max_ma) m->i_max_ma = abs_i;
+    if ((uint32_t)abs_p_mw > m->p_max_mw) m->p_max_mw = (uint32_t)abs_p_mw;
+  }
+  m->p_sum_mw += abs_p_mw;
+  m->stat_cnt++;
+
   if (abs_i >= 10U && dt_ms > 0U) {
-    uint64_t abs_p_mw = ((uint64_t)v_mv * (uint64_t)abs_i) / 1000ULL;
     m->uas_acc += (uint64_t)abs_i * (uint64_t)dt_ms;
     m->uws_acc += abs_p_mw * (uint64_t)dt_ms;
     m->mah += (uint32_t)(m->uas_acc / 3600000ULL);
@@ -96,15 +134,29 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   out->mah = m->mah;
   out->mwh = m->mwh;
 
+  /* Statistics snapshot */
+  out->v_min_mv = m->v_min_mv;
+  out->v_max_mv = m->v_max_mv;
+  out->i_max_ma = m->i_max_ma;
+  out->p_max_mw = m->p_max_mw;
+  out->p_avg_mw = (m->stat_cnt > 0U) ? (uint32_t)(m->p_sum_mw / (uint64_t)m->stat_cnt) : 0U;
+  out->t_max_01c = m->t_max_01c;
+  out->session_s = m->session_ms / 1000U;
+
   out->is_null = (abs_i < 10U);
   if (out->is_null) {
     out->dir = METER_DIR_NONE;
     out->status_flags |= METER_FLAG_DEADBAND_NULL;
-  } else if (i_ma > 0) {
-    out->dir = METER_DIR_FWD;
+    out->r_load_mohm = 0U;
   } else {
-    out->dir = METER_DIR_REV;
-    out->status_flags |= METER_FLAG_REV_CURRENT;
+    uint64_t r = ((uint64_t)v_mv * 1000ULL) / (uint64_t)abs_i;
+    out->r_load_mohm = (r > 9999999ULL) ? 9999999U : (uint32_t)r;
+    if (i_ma > 0) {
+      out->dir = METER_DIR_FWD;
+    } else {
+      out->dir = METER_DIR_REV;
+      out->status_flags |= METER_FLAG_REV_CURRENT;
+    }
   }
 
   /* Hysteresis alerts */

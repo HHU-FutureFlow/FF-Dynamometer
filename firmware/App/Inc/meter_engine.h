@@ -28,6 +28,8 @@
 #define METER_FLAG_USB_STREAM    (1U << 7U)
 #define METER_FLAG_REV_CURRENT   (1U << 8U)
 #define METER_FLAG_DEADBAND_NULL (1U << 9U)
+#define METER_FLAG_DISPLAY_HOLD  (1U << 10U)
+#define METER_FLAG_LOG_PAUSED    (1U << 11U)
 
 typedef struct {
   uint16_t voltage_mv;
@@ -42,6 +44,16 @@ typedef struct {
   uint8_t  dir;
   bool     is_null;
   uint8_t  vp_pct;
+
+  /* Session statistics */
+  uint16_t v_min_mv;
+  uint16_t v_max_mv;
+  uint32_t i_max_ma;
+  uint32_t p_max_mw;
+  uint32_t p_avg_mw;
+  int16_t  t_max_01c;
+  uint32_t r_load_mohm;
+  uint32_t session_s;
 } MeterSnapshot_t;
 
 typedef struct {
@@ -58,6 +70,17 @@ typedef struct {
   uint32_t mah;
   uint32_t mwh;
 
+  bool     has_stats;
+  bool     has_temp;
+  uint16_t v_min_mv;
+  uint16_t v_max_mv;
+  uint32_t i_max_ma;
+  uint32_t p_max_mw;
+  int16_t  t_max_01c;
+  uint64_t p_sum_mw;
+  uint32_t stat_cnt;
+  uint32_t session_ms;
+
   uint8_t  ina_err_cnt;
   uint8_t  lm75_err_cnt;
   bool     ov_active;
@@ -71,5 +94,6 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
                      bool ina_ok, int16_t temp_01c, bool lm75_ok, uint32_t dt_ms);
 void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out);
 void meter_reset_energy(MeterEngine_t *m);
+void meter_reset_stats(MeterEngine_t *m);
 
 #endif /* METER_ENGINE_H */

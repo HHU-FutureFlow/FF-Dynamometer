@@ -129,5 +129,29 @@ int main(void) {
   meter_get_snapshot_100ms(&m, &s);
   TEST_ASSERT_EQ_U32(s.mah, 0U); /* <= 100ms * 1000mA < 1 mAh (not 8 mAh!) */
 
+  /* 6. Session stats (Vmin/Vmax/Imax/Pmax/Pavg/Tmax/Rload) & reset_stats */
+  meter_init(&m, &cfg);
+  meter_step_10ms(&m, 400, 8000, true, 300, true, 10U);  /* 10.0V, 2.0A, 20W, 30C */
+  meter_step_10ms(&m, 1200, 12000, true, 425, true, 10U); /* 15.0V, 6.0A, 90W, 42.5C */
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT_EQ_U32(s.v_min_mv, 10000U);
+  TEST_ASSERT_EQ_U32(s.v_max_mv, 15000U);
+  TEST_ASSERT_EQ_U32(s.i_max_ma, 6000U);
+  TEST_ASSERT_EQ_U32(s.p_max_mw, 90000U);
+  TEST_ASSERT_EQ_U32(s.p_avg_mw, 55000U);
+  TEST_ASSERT_EQ_I32(s.t_max_01c, 425);
+  /* Average snapshot is 12.5V / 4.0A = 3.125 Ohm = 3125 mOhm */
+  TEST_ASSERT_EQ_U32(s.r_load_mohm, 3125U);
+
+  meter_reset_stats(&m);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT_EQ_U32(s.v_min_mv, 0U);
+  TEST_ASSERT_EQ_U32(s.v_max_mv, 0U);
+  TEST_ASSERT_EQ_U32(s.i_max_ma, 0U);
+  TEST_ASSERT_EQ_U32(s.p_max_mw, 0U);
+  TEST_ASSERT_EQ_U32(s.p_avg_mw, 0U);
+  TEST_ASSERT_EQ_U32(s.mah, 0U);
+  TEST_ASSERT_EQ_U32(s.mwh, 0U);
+
   TEST_SUMMARY("test_meter_engine");
 }
