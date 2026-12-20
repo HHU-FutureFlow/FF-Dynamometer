@@ -1,0 +1,17 @@
+{
+  "name": "ff-dynamometer-host",
+  "version": "1.1.0",
+  "description": "FF-Dynamometer PM01A Electron Host Computer Software (上位机)",
+  "main": "electron/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/protocol.test.js"
+  },
+  "dependencies": {
+    "serialport": "^12.0.0"
+  },
+  "devDependencies": {
+    "electron": "^35.0.0"
+  },
+  "license": "MIT"
+}

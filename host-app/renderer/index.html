@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FF-Dynamometer Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="22" height="22" fill="none">
+            <rect x="2" y="2" width="24" height="24" rx="7" stroke="currentColor" stroke-width="2" opacity="0.45"/>
+            <path d="M5.5 16H9L11.5 8.5L15.5 19.5L18.5 13L20.5 16H22.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">FF-Dynamometer</div>
+          <div class="brand-sub">PM01A Studio · v1.1</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" role="tablist" aria-orientation="vertical" aria-label="主导航">
+        <button type="button" class="nav-item" role="tab" id="tab-live" aria-selected="true" data-view="live">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10h3l2.2-5 3.6 10 2.5-7 1.7 2H18"/></svg>
+          <span>实时监控</span>
+        </button>
+        <button type="button" class="nav-item" role="tab" id="tab-logs" aria-selected="false" data-view="logs">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2.5"/><path d="M7 7h6M7 10h6M7 13h4"/></svg>
+          <span>历史记录</span>
+        </button>
+        <button type="button" class="nav-item" role="tab" id="tab-config" aria-selected="false" data-view="config">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.7"/><path d="M10 2.8v2M10 15.2v2M2.8 10h2M15.2 10h2M4.9 4.9l1.4 1.4M13.7 13.7l1.4 1.4M15.1 4.9l-1.4 1.4M6.3 13.7l-1.4 1.4"/></svg>
+          <span>设备配置</span>
+        </button>
+        <button type="button" class="nav-item" role="tab" id="tab-ota" aria-selected="false" data-view="ota">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V3m0 0-3.5 3.5M10 3l3.5 3.5M3.5 14v1.5A1.5 1.5 0 0 0 5 17h10a1.5 1.5 0 0 0 1.5-1.5V14"/></svg>
+          <span>固件升级</span>
+        </button>
+        <button type="button" class="nav-item" role="tab" id="tab-console" aria-selected="false" data-view="console">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5-3.5 3.5M10 13.5h5.5"/><rect x="2" y="3" width="16" height="14" rx="2.5"/></svg>
+          <span>按键与调试</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="device-mini-card">
+          <div class="dm-row"><span>固件版本</span><strong id="sb-fw">--</strong></div>
+          <div class="dm-row"><span>引导程序</span><strong id="sb-bl">--</strong></div>
+          <div class="dm-row"><span>外部 Flash</span><strong id="sb-flash">--</strong></div>
+          <div class="dm-row"><span>记录条数</span><strong id="sb-logs">--</strong></div>
+        </div>
+        <button type="button" class="theme-toggle" id="btn-theme" title="切换深色/浅色主题">
+          <span id="theme-icon" aria-hidden="true">🌙</span>
+          <span id="theme-label">深色仪器主题</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <!-- Top Bar -->
+      <header class="topbar">
+        <div class="conn-group">
+          <span class="conn-dot" id="conn-dot" aria-hidden="true"></span>
+          <select id="port-select" class="input-select" aria-label="选择串口设备"></select>
+          <button type="button" class="btn btn-icon" id="btn-refresh-ports" title="刷新串口列表" aria-label="刷新串口列表">↻</button>
+          <button type="button" class="btn btn-primary" id="btn-connect">连接设备</button>
+          <button type="button" class="btn btn-ghost" id="btn-stream" disabled>暂停数据流</button>
+        </div>
+
+        <div class="topbar-right">
+          <div class="sim-controls" id="sim-controls" hidden>
+            <span class="sim-label">模拟负载</span>
+            <button type="button" class="chip-btn active" data-scenario="normal">常规</button>
+            <button type="button" class="chip-btn" data-scenario="pulse">脉冲</button>
+            <button type="button" class="chip-btn" data-scenario="regen">回馈</button>
+            <button type="button" class="chip-btn" data-scenario="fault">告警</button>
+          </div>
+          <span class="status-pill" id="global-state-pill">离线</span>
+        </div>
+      </header>
+
+      <!-- Views -->
+      <main class="content-scroll">
+        <!-- VIEW 1: LIVE MONITOR -->
+        <section id="view-live" role="tabpanel" aria-labelledby="tab-live" class="view-panel">
+          <!-- Hero row: U/I/P + Mini LCD Mirror -->
+          <div class="hero-grid">
+            <div class="metric-cards">
+              <article class="metric-card accent-u">
+                <div class="mc-head">
+                  <span class="mc-badge badge-u">U / V</span>
+                  <span class="mc-label">总线电压 Voltage</span>
+                  <span class="mc-sub" id="live-u-range">MIN -- / MAX --</span>
+                </div>
+                <div class="mc-value-row">
+                  <span class="mc-value" id="live-u">0.000</span>
+                  <span class="mc-unit">V</span>
+                </div>
+                <div class="vp-bar-wrap">
+                  <div class="vp-bar-track"><div class="vp-bar-fill" id="live-vp-bar"></div></div>
+                  <span class="vp-bar-text" id="live-vp-text">VP 000%</span>
+                </div>
+              </article>
+
+              <article class="metric-card accent-i">
+                <div class="mc-head">
+                  <span class="mc-badge badge-i">I / A</span>
+                  <span class="mc-label">回路电流 Current</span>
+                  <span class="mc-sub" id="live-i-dir">DIR: --</span>
+                </div>
+                <div class="mc-value-row">
+                  <span class="mc-value" id="live-i">0.000</span>
+                  <span class="mc-unit">A</span>
+                </div>
+                <div class="mc-foot">
+                  <span>峰值 <strong id="live-i-max">0.000 A</strong></span>
+                  <span>电量 <strong id="live-ah">0.000 Ah</strong></span>
+                </div>
+              </article>
+
+              <article class="metric-card accent-p">
+                <div class="mc-head">
+                  <span class="mc-badge badge-p">P / W</span>
+                  <span class="mc-label">瞬时功率 Power</span>
+                  <span class="mc-sub" id="live-p-avg">AVG 0.00 W</span>
+                </div>
+                <div class="mc-value-row">
+                  <span class="mc-value" id="live-p">0.000</span>
+                  <span class="mc-unit">W</span>
+                </div>
+                <div class="mc-foot">
+                  <span>峰值 <strong id="live-p-max">0.000 W</strong></span>
+                  <span>能量 <strong id="live-wh">0.000 Wh</strong></span>
+                </div>
+              </article>
+            </div>
+
+            <!-- Hardware LCD Mirror Card -->
+            <article class="card lcd-mirror-card">
+              <div class="card-head compact">
+                <h2>屏幕镜像 (ST7789V 320×172)</h2>
+                <span class="pill-small" id="mirror-page-label">MAIN</span>
+              </div>
+              <div class="lcd-bezel">
+                <div class="lcd-screen" id="lcd-screen">
+                  <div class="lcd-rows">
+                    <div class="lcd-row">
+                      <span class="lcd-cap cap-u">U/V</span>
+                      <span class="lcd-big" id="lcd-u">0.000</span>
+                      <span class="lcd-tile" id="lcd-t1"></span>
+                    </div>
+                    <div class="lcd-row">
+                      <span class="lcd-cap cap-i">I/A</span>
+                      <span class="lcd-big" id="lcd-i">NULL</span>
+                      <span class="lcd-tile" id="lcd-t2"></span>
+                    </div>
+                    <div class="lcd-row">
+                      <span class="lcd-cap cap-p">P/W</span>
+                      <span class="lcd-big" id="lcd-p">NULL</span>
+                      <span class="lcd-tile" id="lcd-t3"></span>
+                    </div>
+                  </div>
+                  <div class="lcd-vp-strip"><div class="lcd-vp-fill" id="lcd-vp-fill"></div></div>
+                  <div class="lcd-footer">
+                    <span id="lcd-vp">VP &gt; 000%</span>
+                    <span id="lcd-energy">0.00Ah 0.00Wh</span>
+                    <span id="lcd-temp">25°C</span>
+                    <span class="lcd-state" id="lcd-state">RUN</span>
+                  </div>
+                </div>
+              </div>
+              <div class="lcd-keys-bar">
+                <div class="hw-key" id="hw-key1">
+                  <span class="key-cap">K1</span>
+                  <span class="key-desc">短:切页 · 长:冻结</span>
+                </div>
+                <div class="hw-key" id="hw-key2">
+                  <span class="key-cap">K2</span>
+                  <span class="key-desc">短:子项 · 长:清零</span>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- Secondary Telemetry Strip -->
+          <div class="stats-strip">
+            <div class="stat-pill"><span class="sp-k">板载温度</span><strong class="sp-v accent-t-txt" id="live-temp">-- °C</strong></div>
+            <div class="stat-pill"><span class="sp-k">等效负载</span><strong class="sp-v" id="live-rload">--</strong></div>
+            <div class="stat-pill"><span class="sp-k">累计时长</span><strong class="sp-v" id="live-uptime">00:00:00</strong></div>
+            <div class="stat-pill"><span class="sp-k">Flash 序号</span><strong class="sp-v" id="live-seq">#0</strong></div>
+            <div class="stat-pill flags-pill">
+              <span class="flag-chip" id="flag-ov">OV</span>
+              <span class="flag-chip" id="flag-oc">OC</span>
+              <span class="flag-chip" id="flag-ot">OT</span>
+              <span class="flag-chip" id="flag-rev">REV</span>
+              <span class="flag-chip" id="flag-hld">HLD</span>
+              <span class="flag-chip" id="flag-rec">REC</span>
+            </div>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="btn-energy-reset" disabled>清零统计 / Ah</button>
+          </div>
+
+          <!-- Live Oscilloscope Card -->
+          <article class="card chart-card">
+            <div class="card-head">
+              <div class="chart-title-group">
+                <h2>实时波形示波器</h2>
+                <div class="ch-toggles" role="group" aria-label="显示通道">
+                  <button type="button" class="ch-pill ch-u active" data-ch="u"><span class="dot"></span>电压 V</button>
+                  <button type="button" class="ch-pill ch-i active" data-ch="i"><span class="dot"></span>电流 A</button>
+                  <button type="button" class="ch-pill ch-p active" data-ch="p"><span class="dot"></span>功率 W</button>
+                  <button type="button" class="ch-pill ch-t" data-ch="t"><span class="dot"></span>温度 °C</button>
+                </div>
+              </div>
+              <div class="chart-actions">
+                <select id="chart-window" class="input-select input-sm" aria-label="时间窗口">
+                  <option value="100">10 秒 (100点)</option>
+                  <option value="300" selected>30 秒 (300点)</option>
+                  <option value="600">60 秒 (600点)</option>
+                  <option value="0">全部缓冲</option>
+                </select>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-chart-pause">暂停图表</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-chart-clear">清空曲线</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-export-live">导出 CSV</button>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="live-chart"></canvas>
+              <div class="chart-tooltip" id="live-tooltip" hidden></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 2: HISTORY LOGS -->
+        <section id="view-logs" role="tabpanel" aria-labelledby="tab-logs" class="view-panel" hidden>
+          <article class="card">
+            <div class="card-head">
+              <div>
+                <h2>W25Q80 外部 Flash 历史记录</h2>
+                <p class="muted">板载 1 MB NOR Flash，0.1 秒采样周期，环形覆盖存储最多 60,928 条记录（约 101 分钟）。</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-ghost" id="btn-log-info" disabled>刷新索引</button>
+                <button type="button" class="btn btn-outline-danger" id="btn-log-clear" disabled>清空 Flash</button>
+              </div>
+            </div>
+
+            <div class="log-summary-grid">
+              <div class="mini-kpi"><span>最早序号</span><strong id="log-oldest">--</strong></div>
+              <div class="mini-kpi"><span>最新序号</span><strong id="log-newest">--</strong></div>
+              <div class="mini-kpi"><span>已存储条数</span><strong id="log-count">--</strong></div>
+              <div class="mini-kpi"><span>空间占用</span><strong id="log-usage">--</strong></div>
+            </div>
+
+            <div class="log-download-bar">
+              <label class="field-inline"><span>起始序号</span><input type="number" id="log-start" class="input-field" min="0" value="0" /></label>
+              <label class="field-inline"><span>读取条数</span><input type="number" id="log-limit" class="input-field" min="1" max="60928" value="300" /></label>
+              <button type="button" class="btn btn-primary" id="btn-log-download" disabled>批量读取历史数据</button>
+              <div class="btn-row push-right">
+                <button type="button" class="btn btn-ghost" id="btn-log-export-csv" disabled>导出 CSV</button>
+                <button type="button" class="btn btn-ghost" id="btn-log-export-json" disabled>导出 JSON</button>
+              </div>
+            </div>
+            <div class="progress-wrap" id="log-progress-wrap" hidden>
+              <div class="progress-track"><div class="progress-fill" id="log-progress-bar"></div></div>
+              <span class="progress-label" id="log-progress-text">0%</span>
+            </div>
+          </article>
+
+          <article class="card chart-card">
+            <div class="card-head compact">
+              <h2>历史曲线回放</h2>
+              <span class="muted" id="hist-loaded-label">尚未读取数据</span>
+            </div>
+            <div class="canvas-wrap canvas-sm">
+              <canvas id="hist-chart"></canvas>
+              <div class="chart-tooltip" id="hist-tooltip" hidden></div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head compact">
+              <h2>采样数据表</h2>
+              <input type="search" id="log-search" class="input-field input-sm" placeholder="筛选序号 / 电压 / 电流..." />
+            </div>
+            <div tabindex="0" role="region" aria-label="历史采样记录表" class="table-wrapper">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">序号</th>
+                    <th scope="col">时间 (s)</th>
+                    <th scope="col">电压 (V)</th>
+                    <th scope="col">电流 (A)</th>
+                    <th scope="col">功率 (W)</th>
+                    <th scope="col">温度 (°C)</th>
+                  </tr>
+                </thead>
+                <tbody id="log-table-body">
+                  <tr><td colspan="6" class="empty-cell">请连接设备后点击「批量读取历史数据」</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 3: CONFIG & CALIBRATION -->
+        <section id="view-config" role="tabpanel" aria-labelledby="tab-config" class="view-panel" hidden>
+          <div class="config-toolbar">
+            <div>
+              <h2>设备参数与校准配置</h2>
+              <p class="muted">双扇区 A/B 掉电保护存储（64 字节 CRC32 校验），修改后点击「写入设备 Flash」立即生效。</p>
+            </div>
+            <div class="btn-row">
+              <span class="pill-small" id="cfg-seq-badge">SEQ: --</span>
+              <button type="button" class="btn btn-ghost" id="btn-cfg-read" disabled>读取设备</button>
+              <button type="button" class="btn btn-ghost" id="btn-cfg-defaults">恢复默认</button>
+              <button type="button" class="btn btn-primary" id="btn-cfg-save" disabled>写入设备 Flash</button>
+            </div>
+          </div>
+
+          <form id="cfg-form" class="cfg-grid">
+            <article class="card">
+              <h3 class="section-title accent-u-txt">采样与校准参数</h3>
+              <label class="field"><span>分流电阻 (µΩ)</span><input type="number" id="cfg-shunt" class="input-field" min="1" step="1" value="500" /><small>默认 0.5 mΩ = 500 µΩ</small></label>
+              <label class="field"><span>电压增益 (ppm)</span><input type="number" id="cfg-vg" class="input-field" min="500000" max="1500000" value="1000000" /><small>1,000,000 表示无增益修正</small></label>
+              <label class="field"><span>电压偏置 (mV)</span><input type="number" id="cfg-vo" class="input-field" step="1" value="0" /></label>
+              <label class="field"><span>电流增益 (ppm)</span><input type="number" id="cfg-ig" class="input-field" min="500000" max="1500000" value="1000000" /></label>
+              <label class="field"><span>电流偏置 (mA)</span><input type="number" id="cfg-io" class="input-field" step="1" value="0" /></label>
+            </article>
+
+            <article class="card">
+              <h3 class="section-title accent-i-txt">保护阈值与电量条</h3>
+              <label class="field"><span>过压告警 OVP (V)</span><input type="number" id="cfg-ovp" class="input-field" min="0" max="40" step="0.1" value="34.0" /></label>
+              <label class="field"><span>过流告警 OCP (A)</span><input type="number" id="cfg-ocp" class="input-field" min="0" max="100" step="0.1" value="30.0" /></label>
+              <label class="field"><span>过温告警 OTP (°C)</span><input type="number" id="cfg-otp" class="input-field" min="0" max="125" step="0.5" value="60.0" /></label>
+              <label class="field"><span>VP% 下限电压 (V)</span><input type="number" id="cfg-vpmin" class="input-field" min="0" max="40" step="0.1" value="10.0" /></label>
+              <label class="field"><span>VP% 上限电压 (V)</span><input type="number" id="cfg-vpmax" class="input-field" min="0" max="40" step="0.1" value="29.2" /></label>
+            </article>
+
+            <article class="card">
+              <h3 class="section-title accent-p-txt">屏幕与显示设置</h3>
+              <label class="field">
+                <span>背光亮度 <strong id="cfg-bl-val">100%</strong></span>
+                <input type="range" id="cfg-bl" min="5" max="100" step="5" value="100" class="range-input" />
+              </label>
+              <label class="switch-row">
+                <div><strong>屏幕旋转 180°</strong><small>反插电源时上下翻转显示</small></div>
+                <input type="checkbox" id="cfg-rot" />
+              </label>
+              <label class="switch-row">
+                <div><strong>颜色反显 (Invert)</strong><small>IPS ST7789V 默认开启反显</small></div>
+                <input type="checkbox" id="cfg-inv" checked />
+              </label>
+              <label class="switch-row">
+                <div><strong>BGR 色彩顺序</strong><small>红蓝通道互换时切换</small></div>
+                <input type="checkbox" id="cfg-bgr" />
+              </label>
+            </article>
+          </form>
+        </section>
+
+        <!-- VIEW 4: OTA UPDATE -->
+        <section id="view-ota" role="tabpanel" aria-labelledby="tab-ota" class="view-panel" hidden>
+          <article class="card ota-card">
+            <div class="card-head">
+              <div>
+                <h2>掉电安全 OTA 固件升级</h2>
+                <p class="muted">先写入外部 W25Q80 暂存区并校验 IEEE CRC32，重启后由 4 KB Bootloader 原子搬运至内部 Flash（最大 60 KB）。</p>
+              </div>
+              <span class="pill-small">MAX 60 KB</span>
+            </div>
+
+            <div class="dropzone" id="ota-dropzone">
+              <div class="dropzone-icon" aria-hidden="true">⬆</div>
+              <div class="dropzone-title">拖放 <code>FF-dynamometer-ota.bin</code> 到此处</div>
+              <div class="dropzone-sub">或点击下方按钮选择本地固件二进制文件</div>
+              <button type="button" class="btn btn-primary" id="btn-ota-pick">选择固件文件 (.bin)</button>
+            </div>
+
+            <div class="ota-meta" id="ota-meta" hidden>
+              <div class="mini-kpi"><span>文件大小</span><strong id="ota-size">--</strong></div>
+              <div class="mini-kpi"><span>CRC32 校验</span><strong id="ota-crc">--</strong></div>
+              <div class="mini-kpi"><span>分片数量 (256B)</span><strong id="ota-chunks">--</strong></div>
+              <div class="mini-kpi"><span>目标版本</span><input type="text" id="ota-version" class="input-field input-sm" value="v1.1.0" /></div>
+            </div>
+
+            <div class="ota-steps">
+              <div class="ota-step" data-step="begin">1. OTA_BEGIN</div>
+              <div class="ota-step" data-step="data">2. 传输分片</div>
+              <div class="ota-step" data-step="commit">3. CRC32 提交</div>
+              <div class="ota-step" data-step="done">4. 重启刷写</div>
+            </div>
+
+            <div class="progress-wrap" id="ota-progress-wrap" hidden>
+              <div class="progress-track"><div class="progress-fill" id="ota-progress-bar"></div></div>
+              <span class="progress-label" id="ota-progress-text">0%</span>
+            </div>
+
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary" id="btn-ota-start" disabled>开始 OTA 升级</button>
+              <span class="muted" id="ota-hint">升级期间请勿断开 USB 供电。</span>
+            </div>
+
+            <pre class="console-box ota-log" id="ota-log">等待选择固件文件...</pre>
+          </article>
+        </section>
+
+        <!-- VIEW 5: BUTTON GUIDE & PROTOCOL CONSOLE -->
+        <section id="view-console" role="tabpanel" aria-labelledby="tab-console" class="view-panel" hidden>
+          <article class="card">
+            <div class="card-head compact">
+              <h2>双按键交互速查表 (KEY1 = PB0 / KEY2 = PB1)</h2>
+              <span class="pill-small">v1.1.0 新特性</span>
+            </div>
+            <div class="table-wrapper">
+              <table class="data-table key-guide-table">
+                <thead>
+                  <tr>
+                    <th scope="col">当前页面</th>
+                    <th scope="col">KEY1 短按</th>
+                    <th scope="col">KEY1 长按 (≥0.7s)</th>
+                    <th scope="col">KEY2 短按</th>
+                    <th scope="col">KEY2 长按 (≥0.7s)</th>
+                    <th scope="col">K1+K2 组合长按 (≥1s)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td><strong>MAIN 主界面</strong></td><td>切换到 STATS</td><td>冻结 / 恢复显示 (HLD)</td><td>底部切换: 电量 / 峰值 / 负载</td><td>清零 Ah/Wh 与峰值</td><td>一键旋转屏幕 180° 并保存</td></tr>
+                  <tr><td><strong>STATS 统计页</strong></td><td>切换到 WAVE</td><td>冻结 / 恢复显示 (HLD)</td><td>冻结 / 恢复显示 (HLD)</td><td>清零 Ah/Wh 与峰值</td><td>一键旋转屏幕 180° 并保存</td></tr>
+                  <tr><td><strong>WAVE 波形页</strong></td><td>切换到 SET</td><td>冻结 / 恢复显示 (HLD)</td><td>切换通道: P / I / U / T</td><td>切换时基: 12s / 120s</td><td>一键旋转屏幕 180° 并保存</td></tr>
+                  <tr><td><strong>SET 设置页</strong></td><td>移动光标到下一项</td><td>保存修改并返回 MAIN</td><td>调节选项 / 执行操作</td><td>立即保存到 W25Q80</td><td>一键旋转屏幕 180° 并保存</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head compact">
+              <h2>USB CDC 二进制协议监视器</h2>
+              <div class="btn-row">
+                <label class="checkbox-inline"><input type="checkbox" id="chk-hide-stream" checked />隐藏高频实时帧</label>
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-console-clear">清空日志</button>
+              </div>
+            </div>
+            <div class="manual-cmd-bar">
+              <select id="manual-cmd" class="input-select input-sm" aria-label="指令码">
+                <option value="0x01">0x01 GET_INFO</option>
+                <option value="0x02">0x02 GET_LIVE</option>
+                <option value="0x10">0x10 LOG_INFO</option>
+                <option value="0x20">0x20 CFG_GET</option>
+                <option value="0x22">0x22 ENERGY_RESET</option>
+              </select>
+              <input type="text" id="manual-hex" class="input-field input-sm mono" placeholder="可选 Hex 负载，如 01" />
+              <button type="button" class="btn btn-primary btn-sm" id="btn-manual-send" disabled>发送指令</button>
+            </div>
+            <pre class="console-box" id="console-log">就绪。连接设备或虚拟演示设备后可实时抓包查看 TX/RX 帧。</pre>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Clear Flash Confirm Dialog -->
+  <dialog id="dialog-clear-flash" class="modal-dialog">
+    <form method="dialog">
+      <h3>确认清空外部 Flash 历史记录？</h3>
+      <p class="muted">此操作将擦除 W25Q80 全部 238 个日志扇区（约需 10~30 秒），数据不可恢复。</p>
+      <div class="modal-actions">
+        <button value="cancel" class="btn btn-ghost">取消</button>
+        <button value="confirm" class="btn btn-danger">确认清空</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="charts.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
