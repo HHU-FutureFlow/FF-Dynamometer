@@ -1,4 +1,8 @@
 build/
+firmware/build/
+host-app/node_modules/
+host-app/dist/
+host-app/release/
 .superpowers/
 .cache/
 *.exe
@@ -6,3 +10,4 @@ build/
 *.d
 *.su
 *.map
+*.log
