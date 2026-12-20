@@ -40,7 +40,7 @@ def main() -> None:
     f_med = ImageFont.truetype(FONT_BOLD, 14)
 
     big_chars = "0123456789.-NUL "
-    cap_chars = "UIVAPWRNCELOT<>!SB/ "
+    cap_chars = "UIVAPWRNCELOT<>!SB/ HDGMKFX"
     med_chars = [chr(c) for c in range(32, 127)]
 
     big_data = [rasterize_glyph(f_big, c, 20, 28) for c in big_chars]

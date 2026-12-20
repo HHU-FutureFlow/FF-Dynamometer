@@ -4,6 +4,7 @@
 #include "fw_layout.h"
 #include "hist_logger.h"
 #include "ina226.h"
+#include "key_input.h"
 #include "lm75bd.h"
 #include "meter_engine.h"
 #include "st7789.h"
@@ -22,7 +23,10 @@ static DeviceConfig_t    g_cfg;
 static HistLogger_t      g_hist;
 static MeterEngine_t     g_meter;
 static MeterSnapshot_t   g_snap;
+static MeterSnapshot_t   g_disp_snap;
 static UsbProto_t        g_usb_proto;
+static KeyInput_t        g_keys;
+static UiState_t         g_ui;
 static uint32_t          g_uptime_100ms = 0U;
 static bool              g_flash_ok = false;
 
@@ -34,8 +38,8 @@ static void MX_TIM2_Init(void);
 
 static uint8_t read_keys_raw(void) {
   uint8_t k = 0U;
-  if (HAL_GPIO_ReadPin(KEY1_PORT, KEY1_PIN) == GPIO_PIN_RESET) k |= 0x01U;
-  if (HAL_GPIO_ReadPin(KEY2_PORT, KEY2_PIN) == GPIO_PIN_RESET) k |= 0x02U;
+  if (HAL_GPIO_ReadPin(KEY1_PORT, KEY1_PIN) == GPIO_PIN_RESET) k |= KEY_MASK_1;
+  if (HAL_GPIO_ReadPin(KEY2_PORT, KEY2_PIN) == GPIO_PIN_RESET) k |= KEY_MASK_2;
   return k;
 }
 
@@ -59,12 +63,142 @@ static void proto_apply_cfg(const DeviceConfig_t *cfg) {
 }
 
 static void proto_energy_reset(void) {
-  meter_reset_energy(&g_meter);
+  meter_reset_stats(&g_meter);
+  ui_frme_wave_clear();
 }
 
 static void proto_request_reset(void) {
   HAL_Delay(60U);
   NVIC_SystemReset();
+}
+
+static void save_cfg_if_dirty(void) {
+  if (!g_ui.cfg_dirty) return;
+  if (g_flash_ok) {
+    (void)config_save(g_flash, &g_cfg);
+  }
+  g_ui.cfg_dirty = false;
+}
+
+static void trigger_toast(const char *txt, uint16_t color) {
+  g_ui.toast_text = txt;
+  g_ui.toast_color = color;
+  g_ui.toast_ticks = 12U;
+}
+
+static void handle_key_event(KeyEvent_t evt) {
+  if (evt == KEY_EVT_NONE) return;
+
+  if (evt == KEY_EVT_COMBO_LONG) {
+    g_cfg.lcd_rotation = g_cfg.lcd_rotation ? 0U : 1U;
+    proto_apply_cfg(&g_cfg);
+    if (g_flash_ok) (void)config_save(g_flash, &g_cfg);
+    g_ui.cfg_dirty = false;
+    trigger_toast("ROT", COLOR_CYAN);
+    return;
+  }
+
+  switch (g_ui.page) {
+    case UI_PAGE_MAIN:
+      if (evt == KEY_EVT_KEY1_SHORT) {
+        g_ui.page = UI_PAGE_STATS;
+      } else if (evt == KEY_EVT_KEY1_LONG) {
+        g_ui.hold_active = !g_ui.hold_active;
+        if (!g_ui.hold_active) g_disp_snap = g_snap;
+      } else if (evt == KEY_EVT_KEY2_SHORT) {
+        g_ui.main_sub = (UiMainSub_t)((g_ui.main_sub + 1U) % UI_MAIN_SUB_COUNT);
+      } else if (evt == KEY_EVT_KEY2_LONG) {
+        meter_reset_stats(&g_meter);
+        ui_frme_wave_clear();
+        trigger_toast("RST", COLOR_GREEN);
+      }
+      break;
+
+    case UI_PAGE_STATS:
+      if (evt == KEY_EVT_KEY1_SHORT) {
+        g_ui.page = UI_PAGE_WAVE;
+      } else if (evt == KEY_EVT_KEY1_LONG || evt == KEY_EVT_KEY2_SHORT) {
+        g_ui.hold_active = !g_ui.hold_active;
+        if (!g_ui.hold_active) g_disp_snap = g_snap;
+      } else if (evt == KEY_EVT_KEY2_LONG) {
+        meter_reset_stats(&g_meter);
+        ui_frme_wave_clear();
+        trigger_toast("RST", COLOR_GREEN);
+      }
+      break;
+
+    case UI_PAGE_WAVE:
+      if (evt == KEY_EVT_KEY1_SHORT) {
+        g_ui.page = UI_PAGE_SET;
+      } else if (evt == KEY_EVT_KEY1_LONG) {
+        g_ui.hold_active = !g_ui.hold_active;
+        if (!g_ui.hold_active) g_disp_snap = g_snap;
+      } else if (evt == KEY_EVT_KEY2_SHORT) {
+        g_ui.wave_ch = (UiWaveCh_t)((g_ui.wave_ch + 1U) % UI_WAVE_CH_COUNT);
+      } else if (evt == KEY_EVT_KEY2_LONG) {
+        g_ui.wave_slow = !g_ui.wave_slow;
+      }
+      break;
+
+    case UI_PAGE_SET:
+      if (evt == KEY_EVT_KEY1_SHORT) {
+        g_ui.set_item = (UiSetItem_t)((g_ui.set_item + 1U) % UI_SET_COUNT);
+      } else if (evt == KEY_EVT_KEY1_LONG) {
+        save_cfg_if_dirty();
+        g_ui.page = UI_PAGE_MAIN;
+      } else if (evt == KEY_EVT_KEY2_SHORT) {
+        switch (g_ui.set_item) {
+          case UI_SET_BL: {
+            static const uint8_t bl_steps[4] = {15U, 40U, 70U, 100U};
+            uint8_t next = bl_steps[0];
+            for (uint8_t i = 0U; i < 4U; i++) {
+              if (g_cfg.backlight_pct < bl_steps[i]) {
+                next = bl_steps[i];
+                break;
+              }
+            }
+            g_cfg.backlight_pct = next;
+            st7789_set_backlight(g_cfg.backlight_pct);
+            g_ui.cfg_dirty = true;
+            break;
+          }
+          case UI_SET_ROT:
+            g_cfg.lcd_rotation = g_cfg.lcd_rotation ? 0U : 1U;
+            proto_apply_cfg(&g_cfg);
+            g_ui.cfg_dirty = true;
+            break;
+          case UI_SET_INV:
+            g_cfg.lcd_invert = g_cfg.lcd_invert ? 0U : 1U;
+            proto_apply_cfg(&g_cfg);
+            g_ui.cfg_dirty = true;
+            break;
+          case UI_SET_LOG:
+            if (g_flash_ok) g_ui.log_paused = !g_ui.log_paused;
+            break;
+          case UI_SET_CLR:
+            meter_reset_stats(&g_meter);
+            ui_frme_wave_clear();
+            trigger_toast("DONE!", COLOR_GREEN);
+            break;
+          case UI_SET_EXIT:
+            save_cfg_if_dirty();
+            g_ui.page = UI_PAGE_MAIN;
+            break;
+          default:
+            break;
+        }
+      } else if (evt == KEY_EVT_KEY2_LONG) {
+        save_cfg_if_dirty();
+        trigger_toast("SAVED", COLOR_GREEN);
+      }
+      break;
+
+    default:
+      g_ui.page = UI_PAGE_MAIN;
+      break;
+  }
+
+  g_usb_proto.ui_page = (uint8_t)g_ui.page;
 }
 
 int main(void) {
@@ -89,9 +223,14 @@ int main(void) {
     hist_init(&g_hist, NULL);
   }
 
-  st7789_init(g_cfg.lcd_rotation, g_cfg.lcd_invert, g_cfg.lcd_bgr);
-  ui_frme_init();
-  st7789_set_backlight(g_cfg.backlight_pct);
+  memset(&g_ui, 0, sizeof(g_ui));
+  g_ui.page = UI_PAGE_MAIN;
+  g_ui.main_sub = UI_MAIN_SUB_ENERGY;
+  g_ui.wave_ch = UI_WAVE_CH_P;
+  g_ui.flash_ok = g_flash_ok;
+  key_input_init(&g_keys);
+
+  proto_apply_cfg(&g_cfg);
 
   (void)ina226_init(&hi2c1);
   meter_init(&g_meter, &g_cfg);
@@ -126,6 +265,14 @@ int main(void) {
       uint32_t dt = now - t10;
       t10 = now;
       if (dt > 100U) dt = 100U;
+
+      KeyEvent_t evt = key_input_step(&g_keys, read_keys_raw(), dt);
+      if (evt != KEY_EVT_NONE) {
+        handle_key_event(evt);
+        ui_frme_render_state(g_ui.hold_active ? &g_disp_snap : &g_snap,
+                             &g_cfg, &g_ui, usb_cdc_is_configured());
+      }
+
       int16_t shunt_raw = 0;
       uint16_t bus_raw = 0;
       bool ina_ok = (ina226_read_raw(&hi2c1, &shunt_raw, &bus_raw) == 0);
@@ -143,20 +290,38 @@ int main(void) {
       t100 = now;
       g_uptime_100ms++;
 
-      meter_get_snapshot_100ms(&g_meter, &g_snap);
-      if (!g_flash_ok) g_snap.status_flags |= METER_FLAG_ERR_FLASH;
-      else g_snap.status_flags |= METER_FLAG_LOG_ACTIVE;
-      if (g_usb_proto.stream_enabled) g_snap.status_flags |= METER_FLAG_USB_STREAM;
+      if (g_ui.toast_ticks > 0U) {
+        g_ui.toast_ticks--;
+      }
 
-      if (g_flash_ok) {
+      meter_get_snapshot_100ms(&g_meter, &g_snap);
+      if (!g_flash_ok) {
+        g_snap.status_flags |= METER_FLAG_ERR_FLASH;
+      } else if (g_ui.log_paused) {
+        g_snap.status_flags |= METER_FLAG_LOG_PAUSED;
+      } else {
+        g_snap.status_flags |= METER_FLAG_LOG_ACTIVE;
+      }
+      if (g_usb_proto.stream_enabled) g_snap.status_flags |= METER_FLAG_USB_STREAM;
+      if (g_ui.hold_active) g_snap.status_flags |= METER_FLAG_DISPLAY_HOLD;
+
+      if (!g_ui.hold_active) {
+        g_disp_snap = g_snap;
+        ui_frme_wave_push(&g_snap);
+      }
+
+      if (g_flash_ok && !g_ui.log_paused) {
         hist_push_sample(&g_hist, g_uptime_100ms, g_snap.current_ma,
                          g_snap.voltage_mv, g_snap.temp_01c);
       }
 
-      ui_frme_render(&g_snap, g_cfg.otp_01c, usb_cdc_is_configured(), g_flash_ok);
-
       uint32_t o = 0U, n = 0U, c = 0U;
       hist_get_info(&g_hist, &o, &n, &c);
+      g_ui.log_count = c;
+      g_ui.flash_ok = g_flash_ok;
+
+      ui_frme_render_state(g_ui.hold_active ? &g_disp_snap : &g_snap,
+                           &g_cfg, &g_ui, usb_cdc_is_configured());
       usb_proto_send_live(&g_usb_proto, &g_snap, g_uptime_100ms, n, read_keys_raw());
     }
 

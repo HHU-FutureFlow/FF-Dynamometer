@@ -81,6 +81,7 @@ set(APP_SRCS
     App/Src/config_store.c
     App/Src/hist_logger.c
     App/Src/ina226.c
+    App/Src/key_input.c
     App/Src/lm75bd.c
     App/Src/meter_engine.c
     App/Src/st7789.c

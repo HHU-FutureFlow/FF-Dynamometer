@@ -153,8 +153,8 @@ void st7789_fill_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t c
   CS_HIGH();
 }
 
-void st7789_draw_round_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                            uint8_t r, uint16_t border, uint16_t fill) {
+void st7789_draw_round_rect_bg(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                               uint8_t r, uint16_t border, uint16_t fill, uint16_t bg) {
   if (w < 4U || h < 4U) return;
   set_window(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U));
 
@@ -178,7 +178,7 @@ void st7789_draw_round_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
       if (dx > 0U && dy > 0U) {
         uint16_t d2 = (uint16_t)(dx * dx + dy * dy);
         if (d2 > r_out2) {
-          c = COLOR_BLACK;
+          c = bg;
         } else if (d2 > r_in2) {
           c = border;
         }
@@ -189,6 +189,19 @@ void st7789_draw_round_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
     }
   }
   CS_HIGH();
+}
+
+void st7789_draw_round_rect(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                            uint8_t r, uint16_t border, uint16_t fill) {
+  st7789_draw_round_rect_bg(x, y, w, h, r, border, fill, COLOR_BLACK);
+}
+
+void st7789_draw_progress_bar(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                              uint8_t pct, uint16_t fg, uint16_t bg) {
+  if (pct > 100U) pct = 100U;
+  uint16_t fill_w = (uint16_t)(((uint32_t)w * (uint32_t)pct) / 100U);
+  if (fill_w > 0U) st7789_fill_rect(x, y, fill_w, h, fg);
+  if (fill_w < w) st7789_fill_rect((uint16_t)(x + fill_w), y, (uint16_t)(w - fill_w), h, bg);
 }
 
 void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,

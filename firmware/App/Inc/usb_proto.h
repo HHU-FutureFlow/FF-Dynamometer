@@ -61,6 +61,7 @@ typedef enum {
 typedef struct {
   UsbProtoOps_t ops;
   bool          stream_enabled;
+  uint8_t       ui_page;
 
   /* SPSC RX ring */
   uint8_t           rx_ring[USB_PROTO_RX_RING_SZ];

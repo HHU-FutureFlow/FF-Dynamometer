@@ -67,5 +67,18 @@ int main(void) {
   ui_format_model(&s, 450, false, false, &m);
   TEST_ASSERT_EQ_U32(m.temp_color, COLOR_RED);
 
+  /* Resistance and uptime helpers */
+  char rbuf[12], ubuf[12];
+  ui_fmt_resistance(0U, true, rbuf);
+  TEST_ASSERT_EQ_STR(rbuf, "OPEN");
+  ui_fmt_resistance(240U, false, rbuf);
+  TEST_ASSERT_EQ_STR(rbuf, "240mR");
+  ui_fmt_resistance(3125U, false, rbuf);
+  TEST_ASSERT_EQ_STR(rbuf, "3.12R");
+  ui_fmt_resistance(1200000U, false, rbuf);
+  TEST_ASSERT_EQ_STR(rbuf, "1.2k");
+  ui_fmt_uptime(3725U, ubuf);
+  TEST_ASSERT_EQ_STR(ubuf, "01:02:05");
+
   TEST_SUMMARY("test_ui_format");
 }
