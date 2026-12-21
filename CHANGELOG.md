@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-22
+
+### Added
+- **固件**：移植 Astra 风格 UI 动效：
+  - 新增 Q8 定点指数缓动引擎（`ui_anim.h`）与裁剪高亮字符绘制原语，并补充 Q8 缓动单元测试
+  - 开机动画新增星空与地平线幕布效果
+  - 新增页面过渡、滑动列表选择框与浮动提示框动画
+- **上位机**：
+  - 启动时自动检查更新，发现新版本时弹出跳转提示窗口
+  - 新增原生 DirectWrite 富文本渲染引擎（`richtext.rs`），支持原生渲染 HTML/Markdown 更新日志
+
+### Changed
+- **上位机**：加宽侧栏并整体优化界面布局；简化连接弹窗文案并调整跳过按钮位置。
+
+### Fixed
+- **上位机**：过滤并清洗 HTML 更新日志内容，并在发布清单 `firmware-manifest.json` 中填充更新说明。
+
 ## [1.3.0] - 2026-12-22
 
 ### Changed
@@ -59,7 +76,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...HEAD
+[1.3.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.0...v1.1.1
