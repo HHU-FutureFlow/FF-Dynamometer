@@ -318,6 +318,7 @@ function defaultConfig() {
     lcd_rotation: 0,
     lcd_invert: 1,
     lcd_bgr: 0,
+    boot_anim_disable: 0,
   };
 }
 
@@ -344,6 +345,7 @@ function decodeConfig(payload) {
       lcd_rotation: b[43],
       lcd_invert: b[44],
       lcd_bgr: b[45],
+      boot_anim_disable: b[46],
       crc32: b.readUInt32LE(60),
     },
   };
@@ -367,6 +369,7 @@ function encodeConfig(cfg) {
   b[43] = cfg.lcd_rotation ? 1 : 0;
   b[44] = cfg.lcd_invert ? 1 : 0;
   b[45] = cfg.lcd_bgr ? 1 : 0;
+  b[46] = cfg.boot_anim_disable ? 1 : 0;
   b.writeUInt32LE(crc32(b, 0, 60), 60);
   return b;
 }

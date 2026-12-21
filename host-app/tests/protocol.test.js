@@ -67,13 +67,16 @@ async function main() {
   const cfg = proto.defaultConfig();
   cfg.backlight_pct = 70;
   cfg.lcd_rotation = 1;
+  cfg.boot_anim_disable = 1;
   cfg.ovp_mv = 28500;
   cfg.otp_01c = 550;
   const enc = proto.encodeConfig(cfg);
   check(enc.length === 64, 'encoded config is 64 bytes');
+  check(enc[46] === 1, 'boot_anim_disable encoded at offset 46');
   const dec = proto.decodeConfig(Buffer.concat([Buffer.from([0]), enc])).config;
   check(dec.backlight_pct === 70, 'backlight roundtrip');
   check(dec.lcd_rotation === 1, 'rotation roundtrip');
+  check(dec.boot_anim_disable === 1, 'boot_anim_disable roundtrip');
   check(dec.ovp_mv === 28500, 'ovp_mv roundtrip');
   check(dec.otp_01c === 550, 'otp_01c roundtrip');
   check(dec.crc32 === proto.crc32(enc, 0, 60), 'config CRC32 matches bytes 0..59');

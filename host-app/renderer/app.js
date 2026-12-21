@@ -31,6 +31,7 @@
       lcd_rotation: 0,
       lcd_invert: 1,
       lcd_bgr: 0,
+      boot_anim_disable: 0,
       shunt_uohm: 500,
       v_gain_ppm: 1000000,
       v_offset_mv: 0,
@@ -639,6 +640,7 @@
     $('cfg-rot').checked = !!cfg.lcd_rotation;
     $('cfg-inv').checked = !!cfg.lcd_invert;
     $('cfg-bgr').checked = !!cfg.lcd_bgr;
+    $('cfg-boot-anim-disable').checked = !!cfg.boot_anim_disable;
     setCfgDirty(markDirty);
   }
 
@@ -659,6 +661,7 @@
       lcd_rotation: $('cfg-rot').checked ? 1 : 0,
       lcd_invert: $('cfg-inv').checked ? 1 : 0,
       lcd_bgr: $('cfg-bgr').checked ? 1 : 0,
+      boot_anim_disable: $('cfg-boot-anim-disable').checked ? 1 : 0,
     };
   }
 
@@ -682,7 +685,7 @@
       seq: state.cfg.seq,
       shunt_uohm: 500, v_gain_ppm: 1000000, v_offset_mv: 0, i_gain_ppm: 1000000, i_offset_ma: 0,
       ovp_mv: 34000, ocp_ma: 30000, otp_01c: 600, vp_min_mv: 10000, vp_max_mv: 29200,
-      backlight_pct: 100, lcd_rotation: 0, lcd_invert: 1, lcd_bgr: 0,
+      backlight_pct: 100, lcd_rotation: 0, lcd_invert: 1, lcd_bgr: 0, boot_anim_disable: 0,
     }, true);
     toast('已填入默认值（未写入设备）', 'info');
   });
