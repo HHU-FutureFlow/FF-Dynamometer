@@ -6,13 +6,17 @@
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/protocol.test.js"
+    "test": "node tests/protocol.test.js && node tests/update.test.js",
+    "dist": "electron-builder --publish never",
+    "dist:dir": "electron-builder --dir --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "serialport": "^12.0.0"
   },
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
   },
   "license": "MIT"
 }
