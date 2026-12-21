@@ -120,11 +120,12 @@ FF-PowerMeter/
 ### 构建与测试固件
 
 ```powershell
-# 运行主机端 C 单元测试 (Linux/macOS 可使用 bash firmware/tests/run_all_tests.sh)
-powershell -ExecutionPolicy Bypass -File firmware/tests/run_all_tests.ps1
+cd firmware
+
+# 运行主机端 C 单元测试 (Linux/macOS 可使用 bash tests/run_all_tests.sh)
+powershell -ExecutionPolicy Bypass -File tests/run_all_tests.ps1
 
 # 编译 Release 固件并执行打包校验
-cd firmware
 cmake --preset Release
 cmake --build --preset Release
 ```
@@ -181,7 +182,3 @@ node --test scripts/version.test.mjs
 ## 许可协议
 
 本项目由 **FutureFlow** 发布，采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)** 许可协议：**允许非商业用途的使用、修改与分发，禁止任何商业用途。**
-
-> **商业授权：** 如需将本项目用于任何商业用途，请联系 **FutureFlow** 获取单独授权。
->
-> **第三方声明：** `firmware/Drivers/` 与 `firmware/Middlewares/` 目录下的 STMicroelectronics 官方 HAL/CMSIS 及 USB 协议栈文件保留其原有许可条款（详见各目录内的许可声明）。

@@ -22,7 +22,7 @@
    ```powershell
    node scripts/version.mjs check
    node --test scripts/version.test.mjs
-   powershell -ExecutionPolicy Bypass -File firmware/tests/run_all_tests.ps1   # 或 bash firmware/tests/run_all_tests.sh
+   Push-Location firmware; powershell -ExecutionPolicy Bypass -File tests/run_all_tests.ps1; Pop-Location   # 或 bash firmware/tests/run_all_tests.sh
    cd host-app; cargo test
    ```
 
