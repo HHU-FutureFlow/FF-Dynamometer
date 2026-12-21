@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate compact 1bpp bitmap font tables for ST7789V FRME-PM-01A UI."""
+"""Generate compact 1bpp bitmap font tables for ST7789V UI."""
 import os
 from PIL import Image, ImageDraw, ImageFont
 

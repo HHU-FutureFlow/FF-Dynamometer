@@ -3,7 +3,7 @@
 const proto = require('./protocol');
 
 /**
- * High-fidelity virtual FF-Dynamometer PM01A device speaking the exact
+ * High-fidelity virtual FF-Dynamometer device speaking the exact
  * binary USB CDC protocol (AA 55 + CMD + LEN + PAYLOAD + CRC16).
  */
 class MockDevice {

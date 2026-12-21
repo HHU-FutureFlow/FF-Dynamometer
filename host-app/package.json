@@ -1,7 +1,7 @@
 {
   "name": "ff-dynamometer-host",
   "version": "1.1.0",
-  "description": "FF-Dynamometer PM01A Electron Host Computer Software (上位机)",
+  "description": "FF-Dynamometer Electron Host Computer Software (上位机)",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

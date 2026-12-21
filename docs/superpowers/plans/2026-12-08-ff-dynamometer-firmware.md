@@ -1,8 +1,8 @@
-# FF-Dynamometer (`FRME-PM-01A_2`) Firmware Implementation Plan
+# FF-Dynamometer Firmware Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build complete, production-ready STM32F103C8T6 firmware (`Bootloader + App <= 64 KB`) for the modified `FRME-PM-01A_2` bidirectional XT60 power meter with `320×172 ST7789V` original-style UI, `INA226` (`0.5 mΩ`) + `LM75BD` sensing, `W25Q80` OTA & `0.1 s` circular logging, and `USB CDC` host communication.
+**Goal:** Build complete, production-ready STM32F103C8T6 firmware (`Bootloader + App <= 64 KB`) for the bidirectional XT60 power meter with `320×172 ST7789V` UI, `INA226` (`0.5 mΩ`) + `LM75BD` sensing, `W25Q80` OTA & `0.1 s` circular logging, and `USB CDC` host communication.
 
 **Architecture:** Dual-region CMake firmware (`4 KB` bare-metal CMSIS Bootloader at `0x08000000` + `60 KB` Application at `0x08001000`) built against `STM32Cube_FW_F1_V1.8.7` (`-Os`, `nano.specs`). Hardware-independent logic (CRC, structs, circular logger, measurement/alert engine, UI formatting, USB frame protocol) is isolated into pure-C modules verified by host `gcc` unit tests alongside ARM target compilation and automated `<= 64 KB` size gating.
 
@@ -252,7 +252,7 @@
 
 ---
 
-### Task 6: `ST7789V` 320×172 Display Driver, Compact Fonts & Original-Style `FRME-PM-01A` UI
+### Task 6: `ST7789V` 320×172 Display Driver, Compact Fonts & Main UI
 
 **Files:**
 - Create: `App/Inc/st7789.h`, `App/Src/st7789.c`
@@ -329,7 +329,7 @@
   Expected: FAIL.
 
 - [ ] **Step 3: Implement ST USB CDC (`usbd_conf.c`, `usbd_desc.c`, `usbd_cdc_if.c`) & `usb_proto.c`**
-  - Configure `VID=0x0483, PID=0x5740`, product `"FF-Dynamometer PM01A"`.
+  - Configure `VID=0x0483, PID=0x5740`, product `"FF-Dynamometer"`.
   - In `usb_cdc_init()`, pull `PA12` LOW as push-pull output for 20 ms, release to floating/USB AF, then `USBD_Init` + `USBD_Start`.
   - Use a 512-byte lock-free SPSC RX ring buffer between `CDC_Receive_FS` (ISR) and `usb_proto_poll` (main loop) so flash/I2C calls never execute inside the USB interrupt!
 

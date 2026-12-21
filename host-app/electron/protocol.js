@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * FF-Dynamometer PM01A Binary USB CDC Protocol
+ * FF-Dynamometer Binary USB CDC Protocol
  * Frame format: [0xAA, 0x55, cmd, len_L, len_H, payload..., crc16_L, crc16_H]
  * CRC16-CCITT (poly 0x1021, init 0xFFFF) over [cmd, len_L, len_H, payload...]
  */

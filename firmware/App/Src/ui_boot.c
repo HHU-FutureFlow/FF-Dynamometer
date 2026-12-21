@@ -146,7 +146,7 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
                                 g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
                                 pal_txt, pal_brk);
-    draw_centered_med(148U, "FF-DYNAMOMETER PM01A",
+    draw_centered_med(148U, "FF-DYNAMOMETER",
                       scale_rgb565(BOOT_FOOTER_COL, fade_in[i]));
     if (wait_skip(20U, read_keys)) goto done;
   }
@@ -161,7 +161,7 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
                                 g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
                                 pal_txt, pal_brk);
-    draw_centered_med(148U, "FF-DYNAMOMETER PM01A",
+    draw_centered_med(148U, "FF-DYNAMOMETER",
                       scale_rgb565(BOOT_FOOTER_COL, a));
     if (read_keys && read_keys() != 0U) goto done;
   }

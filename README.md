@@ -1,4 +1,4 @@
-# FF-Dynamometer PM01A
+# FF-Dynamometer
 
 基于 **STM32F103C8T6 + INA226 + LM75BD + W25Q80 + ST7789V (320×172)** 的高精度直流小功率计项目，包含嵌入式双区固件（4 KB Bootloader + 60 KB App）及配套 **Electron 桌面端上位机**（FF-Dynamometer Studio）。
 
@@ -33,7 +33,7 @@ FF-dynamometer/
 
 | 页面 | 说明 |
 | :--- | :--- |
-| **MAIN** | FRME-PM-01A 经典三栏大数字 `U/V`、`I/A`、`P/W` + 方向/USB/告警/REC 状态块 + `VP%` 进度条 + 底部可切换信息（电量 / 峰值 / 等效负载）+ 温度与 `RUN`/`CAU`/`ERR`/`HLD` 徽章 |
+| **MAIN** | 经典三栏大数字 `U/V`、`I/A`、`P/W` + 方向/USB/告警/REC 状态块 + `VP%` 进度条 + 底部可切换信息（电量 / 峰值 / 等效负载）+ 温度与 `RUN`/`CAU`/`ERR`/`HLD` 徽章 |
 | **STATS** | 2×3 会话统计卡片：`V MAX`、`I MAX`、`P MAX`、`V MIN`、`P AVG`、`R LOAD`，以及运行时间、`Ah/Wh` 与 `Tmax` |
 | **WAVE** | 120 点自动量程实时示波器，支持 `P/W`、`I/A`、`U/V`、`T/C` 四通道与 `12s`（10 Hz）/ `120s`（1 Hz）双时基无缝切换 |
 | **SET** | 设备端快捷设置：背光亮度（15/40/70/100%）、屏幕旋转（0°/180°）、反显开关、本地 Flash 日志启停、一键清零、保存退出 |

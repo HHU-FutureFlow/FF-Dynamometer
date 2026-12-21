@@ -6,7 +6,7 @@
 #define LCD_WIDTH  320U
 #define LCD_HEIGHT 172U
 
-/* RGB565 palette matching FRME-PM-01A */
+/* RGB565 palette */
 #define COLOR_BLACK       0x0000U
 #define COLOR_WHITE       0xFFFFU
 #define COLOR_NAVY_FILL   0x08A4U /* Dark slate/navy capsule fill */

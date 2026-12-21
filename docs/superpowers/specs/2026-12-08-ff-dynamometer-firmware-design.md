@@ -1,9 +1,8 @@
-# FF-Dynamometer (`FRME-PM-01A_2`) Firmware Design Specification
+# FF-Dynamometer Firmware Design Specification
 
 **Date:** 2026-12-08  
 **Target MCU:** `STM32F103C8T6` (ARM Cortex-M3, LQFP48, 64 KB Flash, 20 KB SRAM, 8 MHz HSE)  
 **Toolchain:** CMake + Ninja + `arm-none-eabi-gcc` + `STM32Cube_FW_F1_V1.8.7`  
-**Reference Project:** `FRME-PM-01A` (`https://oshwhub.com/frostautumn/frme-pm-01a-ky`)  
 **Hardware Source:** `ProPrj_FRME 彩屏电流表 功率计 双XT60接口_2026-12-07.epro2`
 
 ---
@@ -11,11 +10,11 @@
 ## 1. Intent, Goals, and Constraints
 
 ### 1.1 Intent & Why
-Build complete, production-ready firmware for a modified `FRME-PM-01A` inline XT60 bidirectional DC power meter (`FRME-PM-01A_2`). The firmware must faithfully reproduce the original device's visual UI on a larger `1.47"` `320×172` IPS display while supporting the modified hardware (0.5 mΩ shunt, `LM75BD` temperature sensor, `W25Q80` 1 MB SPI NOR Flash, and Type-C USB communication).
+Build complete, production-ready firmware for the inline XT60 bidirectional DC power meter. The firmware drives a `1.47"` `320×172` IPS display while supporting the board hardware (0.5 mΩ shunt, `LM75BD` temperature sensor, `W25Q80` 1 MB SPI NOR Flash, and Type-C USB communication).
 
 ### 1.2 Goals
 - **64 KB Flash Budget:** Complete system (`Bootloader + Application`) strictly fits within **64 KB (`65,536 bytes`)** of internal Flash, verified at build time.
-- **Original-Style UI (`320×172` ST7789V):** Reproduce the `FRME-PM-01A` layout (capsule badges `U/V`, `I/A`, `P/W`, 3 large numeric readouts with `NULL` under 10 mA, right-side direction/alert/status tiles, and bottom status bar with `VP`, temperature color coding, and `RUN`/`CAU`/`ERR` badge) using partial dirty-rectangle updates.
+- **Main UI (`320×172` ST7789V):** Render the main layout (capsule badges `U/V`, `I/A`, `P/W`, 3 large numeric readouts with `NULL` under 10 mA, right-side direction/alert/status tiles, and bottom status bar with `VP`, temperature color coding, and `RUN`/`CAU`/`ERR` badge) using partial dirty-rectangle updates.
 - **USB Connectivity:** Native USB Full-Speed CDC (Virtual COM Port) on `PA11`/`PA12` so Windows 10/11 recognizes the device driver-free and a future PC host can stream live telemetry, download historical logs, update calibration/settings, and upload OTA firmware.
 - **W25Q80 OTA & 0.1 s Circular Logging:** Partition the 1 MB `W25Q80` into a power-fail-safe OTA staging slot, ping-pong configuration/calibration storage, and a ~952 KB circular history buffer recording every `0.1 s` (10 Hz) with dynamic sector overwrite.
 - **Git Discipline:** Regular, clean incremental commits as modules and milestones are implemented and verified.
@@ -130,7 +129,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
   - **Deadband (`NULL` rule) & Accumulation (*Builder-checked call*):** When `|current_ma| < 10`, UI displays `NULL` for `I/A` and `P/W`, direction tile is blank, and `mAh`/`mWh` do not integrate noise. When `|current_ma| >= 10`, `mAh` and `mWh` integrate total absolute throughput (`|I|`, `|P|`) at `100 Hz` (`mAh` and `mWh` unsigned `uint32_t`), while USB live telemetry and `W25Q80` history logs preserve signed `current_ma` (and signed `power_mw` on USB).
 - **LM75BD (`0x48`):**
   - Read `0x00` (2 bytes) every `500 ms` -> `int16_t temp_01c = ((raw >> 5) * 125) / 100` (0.1 °C units).
-- **Alert & Status State Machine (*Builder-checked call*, aligned with `FRME-PM-01A` manual & photos):**
+- **Alert & Status State Machine (*Builder-checked call*):**
   - **Caution (`CAU` amber, Tile 2 = `!`, auto-clears with hysteresis):**
     - `OV` (`voltage_mv >= ovp_mv`, default `34000 mV`, hysteresis `500 mV`)
     - `OC` (`|current_ma| >= ocp_ma`, default `30000 mA` rated limit, hysteresis `500 mA`)
@@ -186,7 +185,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
   - Landscape `320×172` (*Builder-checked default*): `lcd_rotation = 0` uses `MADCTL = 0x60` (and `lcd_rotation = 1` uses `0xA0`), `rowstart = 34`, `colstart = 0`, `INVON (0x21)` (`lcd_invert = 1`), `RGB` subpixel order (`lcd_bgr = 0`). All three panel flags are persisted in `DeviceConfig_t` and adjustable at runtime via `CFG_SET` without reflashing.
   - Fast GPIO bit-bang SPI using `GPIOA->BSRR` / `BRR` with inline 8-bit loop (~14–16 MHz SCK at 72 MHz CPU).
   - Direct glyph-strip / solid-rect partial dirty-rect rendering using < 2 KB SRAM (keeps RAM plentiful for USB + Flash).
-- **Visual Layout (`320×172`, faithful to `FRME-PM-01A`):**
+- **Visual Layout (`320×172`):**
   ```
   ┌──────────────────────────────────────────────────────────────────┐ y=0
   │  ┌────────┐                                        ┌──────────┐  │
@@ -202,7 +201,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
   │   VP > 069%     │     1.23Ah  28.4Wh    │   31 °C  │     RUN     │ Bottom Bar (y=136..170)
   └─────────────────┴───────────────────────┴──────────┴─────────────┘
   ```
-  - **Numeric Display:** `U/V`, `I/A`, and `P/W` display unsigned magnitudes (`|I|`, `|P|`) matching the original `FRME-PM-01A`; current flow direction is shown exclusively by Tile 1 (`>>>` forward / `<<<` reverse / blank when `NULL`). `P/W` auto-formats `XXX.XX` below `1000 W` and `XXXX.X` at `>= 1000 W`.
+  - **Numeric Display:** `U/V`, `I/A`, and `P/W` display unsigned magnitudes (`|I|`, `|P|`); current flow direction is shown exclusively by Tile 1 (`>>>` forward / `<<<` reverse / blank when `NULL`). `P/W` auto-formats `XXX.XX` below `1000 W` and `XXXX.X` at `>= 1000 W`.
   - **Capsules & Colors:** Dark slate/navy fill (`#0D1B2A` / `#000000`) with rounded borders: `U/V` orange (`#FF9800`), `I/A` green (`#2EE66B`), `P/W` blue (`#3B9EFF`), right tiles steel-blue (`#5C85B8` border, `#1C3454` fill).
   - **Right-Side Tiles (3 rounded squares, `54×36` px):**
     - Tile 1: Current direction (`>>>` forward / `<<<` reverse / blank when `NULL`).
@@ -215,7 +214,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
     - Cell 4: Status badge (`RUN` green, `CAU` yellow/amber on warning, `ERR` red on sensor/fault).
 
 ### 4.5 USB CDC Device & Binary Frame Protocol (*Self-defined Wire Spec*)
-- **USB Enumeration:** Standard STM32 USB FS Device CDC ACM (`VID=0x0483, PID=0x5740`, product string `"FF-Dynamometer PM01A"`). Windows 10/11 loads `usbser.sys` automatically.
+- **USB Enumeration:** Standard STM32 USB FS Device CDC ACM (`VID=0x0483, PID=0x5740`, product string `"FF-Dynamometer"`). Windows 10/11 loads `usbser.sys` automatically.
 - **Frame Format:** `[0xAA][0x55][CMD:1][LEN:2 LE][PAYLOAD:LEN][CRC16:2 LE]`
   - `LEN` range: `0 .. 264` bytes (fits in single 512 B RX/TX packet buffer).
   - `CRC16`: Standard **CRC-16/CCITT-FALSE** (`poly=0x1021, init=0xFFFF, refin=false, refout=false, xorout=0x0000`), computed over `[CMD, LEN_L, LEN_H, PAYLOAD...]` (excluding the `0xAA 0x55` sync bytes).

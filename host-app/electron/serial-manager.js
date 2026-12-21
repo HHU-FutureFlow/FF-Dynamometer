@@ -46,7 +46,7 @@ class SerialManager extends EventEmitter {
         const vid = (p.vendorId || '').toLowerCase();
         const pid = (p.productId || '').toLowerCase();
         const likely = (vid === '0483' && pid === '5740') ||
-          /ff-dynamometer|pm01a|stm32/i.test(`${p.manufacturer || ''} ${p.friendlyName || ''}`);
+          /ff-dynamometer|stm32/i.test(`${p.manufacturer || ''} ${p.friendlyName || ''}`);
         out.push({
           path: p.path,
           manufacturer: p.manufacturer || '',
