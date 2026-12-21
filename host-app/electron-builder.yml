@@ -10,12 +10,20 @@ files:
   - electron/**/*
   - renderer/**/*
   - package.json
-  - "!**/*.map"
+  - "!**/*.{map,md,markdown,ts,cpp,c,h,hpp,gyp,gypi,vcxproj,filters}"
+  - "!**/README*"
+  - "!**/CHANGELOG*"
   - "!tests/**"
+  - "!node_modules/node-addon-api/**"
 
 asar: true
 asarUnpack:
   - "**/*.node"
+
+# Strip unused Chromium locale packs (~47.7 MB savings in win-unpacked)
+electronLanguages:
+  - en-US
+  - zh-CN
 
 # @serialport/bindings-cpp@13 ships N-API v8 prebuilds (compatible with Electron's N-API v10),
 # but @electron/rebuild@4.2 does not yet recognize prebuildify@6 filenames (@serialport+bindings-cpp.node).
@@ -30,6 +38,15 @@ publish:
 win:
   icon: build/icon.png
   artifactName: "FF-Dynamometer-${version}-win-${arch}.${ext}"
+  files:
+    # Keep only win32-x64 native prebuild for @serialport/bindings-cpp
+    - "!node_modules/@serialport/bindings-cpp/prebuilds/darwin-*/**"
+    - "!node_modules/@serialport/bindings-cpp/prebuilds/linux-*/**"
+    - "!node_modules/@serialport/bindings-cpp/prebuilds/android-*/**"
+    - "!node_modules/@serialport/bindings-cpp/prebuilds/win32-arm64/**"
+    - "!node_modules/@serialport/bindings-cpp/prebuilds/win32-ia32/**"
+    - "!node_modules/@serialport/bindings-cpp/src/**"
+    - "!node_modules/@serialport/bindings-cpp/build/**"
   target:
     - target: nsis
       arch:
@@ -44,6 +61,9 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: FF-Dynamometer
+  installerLanguages:
+    - zh_CN
+    - en_US
 
 portable:
   artifactName: "FF-Dynamometer-${version}-win-${arch}-portable.${ext}"
