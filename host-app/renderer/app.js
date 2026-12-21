@@ -56,6 +56,13 @@
     appUpdate: null,
     deviceInfo: null,
     fwUpdate: null,
+    currentView: 'live',
+    currentOtaPane: 'fw',
+    logCount: null,
+    lastLiveLogSeq: null,
+    lastNotifiedAppVer: null,
+    lastNotifiedFwVer: null,
+    updDirty: false,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -92,16 +99,113 @@
     emptyText: '尚未读取 W25Q80 历史记录',
   });
 
-  function toast(message, type = 'info') {
+  function setInlineStatus(el, text, tone = 'info', autoHideMs = 0) {
+    if (!el) return;
+    if (el._hideTimer) {
+      clearTimeout(el._hideTimer);
+      el._hideTimer = null;
+    }
+    if (!text) {
+      el.hidden = true;
+      el.textContent = '';
+      el.removeAttribute('data-tone');
+      return;
+    }
+    el.hidden = false;
+    el.dataset.tone = tone;
+    el.textContent = text;
+    if (autoHideMs > 0) {
+      el._hideTimer = setTimeout(() => {
+        el.hidden = true;
+        el.textContent = '';
+        el.removeAttribute('data-tone');
+      }, autoHideMs);
+    }
+  }
+
+  function dismissToast(el) {
+    if (!el || el.dataset.dismissing === '1') return;
+    el.dataset.dismissing = '1';
+    if (el._timer) clearTimeout(el._timer);
+    el.classList.add('leaving');
+    setTimeout(() => el.remove(), 190);
+  }
+
+  function dismissToastsByTag(tag) {
+    if (!tag) return;
+    for (const el of $('toast-container').querySelectorAll(`.toast[data-tag="${tag}"]`)) {
+      dismissToast(el);
+    }
+  }
+
+  function toast(message, type = 'info', options = {}) {
+    // Avoid spawning background toasts behind an active modal dialog
+    if (document.querySelector('dialog[open]')) return null;
+
+    if (options.tag) dismissToastsByTag(options.tag);
+
+    const container = $('toast-container');
+    while (container.children.length >= 4) {
+      container.firstElementChild.remove();
+    }
+
     const el = document.createElement('div');
     el.className = `toast ${type}`;
-    el.textContent = message;
-    $('toast-container').appendChild(el);
-    setTimeout(() => {
-      el.style.opacity = '0';
-      el.style.transition = 'opacity 0.2s ease';
-      setTimeout(() => el.remove(), 220);
-    }, 3000);
+    if (options.tag) el.dataset.tag = options.tag;
+
+    const msg = document.createElement('span');
+    msg.className = 'toast-msg';
+    msg.textContent = message;
+    el.appendChild(msg);
+
+    if (options.actionLabel && typeof options.onAction === 'function') {
+      const actBtn = document.createElement('button');
+      actBtn.type = 'button';
+      actBtn.className = 'toast-act';
+      actBtn.textContent = options.actionLabel;
+      actBtn.addEventListener('click', () => {
+        dismissToast(el);
+        options.onAction();
+      });
+      el.appendChild(actBtn);
+    }
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', '关闭通知');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', () => dismissToast(el));
+    el.appendChild(closeBtn);
+
+    container.appendChild(el);
+
+    const duration = typeof options.duration === 'number'
+      ? options.duration
+      : options.actionLabel ? 6500 : type === 'err' ? 5000 : 3200;
+
+    if (duration > 0) {
+      let remaining = duration;
+      let startedAt = Date.now();
+      const schedule = () => {
+        startedAt = Date.now();
+        el._timer = setTimeout(() => dismissToast(el), remaining);
+      };
+      const pause = () => {
+        if (!el._timer) return;
+        clearTimeout(el._timer);
+        el._timer = null;
+        remaining = Math.max(800, remaining - (Date.now() - startedAt));
+      };
+      el.addEventListener('pointerenter', pause);
+      el.addEventListener('pointerleave', schedule);
+      el.addEventListener('focusin', pause);
+      el.addEventListener('focusout', (e) => {
+        if (!el.contains(e.relatedTarget)) schedule();
+      });
+      schedule();
+    }
+    return el;
   }
 
   function fmtUptime(s) {
@@ -144,7 +248,24 @@
     navIndicator.style.height = `${tab.offsetHeight}px`;
   }
 
+  function switchOtaSubpane(paneName, focusTab = false) {
+    state.currentOtaPane = paneName === 'app' ? 'app' : 'fw';
+    const subTabs = Array.from(document.querySelectorAll('.seg-tab[data-ota-pane]'));
+    for (const tab of subTabs) {
+      const sel = tab.dataset.otaPane === state.currentOtaPane;
+      tab.setAttribute('aria-selected', String(sel));
+      tab.tabIndex = sel ? 0 : -1;
+      if (sel && focusTab) tab.focus();
+    }
+    $('ota-pane-fw').hidden = state.currentOtaPane !== 'fw';
+    $('ota-pane-app').hidden = state.currentOtaPane !== 'app';
+    if (state.currentView === 'ota') {
+      dismissToastsByTag(state.currentOtaPane === 'app' ? 'update-app' : 'update-fw');
+    }
+  }
+
   function switchView(viewName, focusTab = false) {
+    state.currentView = viewName;
     let activeTab = null;
     for (const tab of navTabs) {
       const sel = tab.dataset.view === viewName;
@@ -159,9 +280,33 @@
     for (const panel of viewPanels) {
       panel.hidden = panel.id !== `view-${viewName}`;
     }
+    if (viewName === 'ota') {
+      dismissToastsByTag(state.currentOtaPane === 'app' ? 'update-app' : 'update-fw');
+    }
     if (viewName === 'live') requestAnimationFrame(() => liveChart.render());
     if (viewName === 'logs') requestAnimationFrame(() => histChart.render());
   }
+
+  const otaSubTabs = Array.from(document.querySelectorAll('.seg-tab[data-ota-pane]'));
+  otaSubTabs.forEach((tab, idx) => {
+    tab.addEventListener('click', () => switchOtaSubpane(tab.dataset.otaPane));
+    tab.addEventListener('keydown', (e) => {
+      let next = -1;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % otaSubTabs.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + otaSubTabs.length) % otaSubTabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = otaSubTabs.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        switchOtaSubpane(otaSubTabs[next].dataset.otaPane, true);
+      }
+    });
+  });
+
+  $('btn-sidebar-app-ver').addEventListener('click', () => {
+    switchView('ota');
+    switchOtaSubpane('app');
+  });
 
   navTabs.forEach((tab, idx) => {
     tab.tabIndex = idx === 0 ? 0 : -1;
@@ -253,14 +398,18 @@
 
     if (!connected) {
       state.deviceInfo = null;
+      state.logCount = null;
+      state.lastLiveLogSeq = null;
       setGlobalBadge('offline', 'OFFLINE');
       $('sb-conn').textContent = '未连接';
       $('sb-fw').textContent = '--';
       $('sb-bl').textContent = '--';
       $('sb-flash').textContent = '--';
       $('sb-logs').textContent = '--';
+      $('ov-fw-ver').textContent = '未连接';
+      $('ov-bl-ver').textContent = '--';
       liveChart.setEmptyText('未连接设备 — 请在顶部选择串口并点击连接');
-      $('ota-nav-badge').hidden = true;
+      syncUpdateBadges();
     } else {
       setGlobalBadge('run', 'ONLINE');
       $('sb-conn').textContent = `${portPath || 'USB'} · 115200 8N1`;
@@ -269,6 +418,9 @@
   }
 
   async function refreshPorts() {
+    const btn = $('btn-refresh-ports');
+    btn.disabled = true;
+    btn.dataset.busy = 'true';
     try {
       const ports = await window.ffApi.listPorts();
       const sel = $('port-select');
@@ -295,19 +447,33 @@
       }
     } catch (err) {
       toast(`刷新串口失败: ${err.message}`, 'err');
+    } finally {
+      btn.dataset.busy = 'false';
+      btn.disabled = state.connected;
     }
   }
 
   async function connectOrDisconnect() {
+    const btnConn = $('btn-connect');
     if (state.connected) {
-      await window.ffApi.disconnect();
-      setConnectedUi(false, null);
-      toast('已断开设备连接', 'info');
+      btnConn.disabled = true;
+      btnConn.textContent = '断开中...';
+      try {
+        await window.ffApi.disconnect();
+        setConnectedUi(false, null);
+        toast('已断开设备连接', 'info');
+      } finally {
+        btnConn.disabled = false;
+      }
       return;
     }
     const portPath = $('port-select').value;
     if (!portPath) return toast('请先选择串口设备', 'warn');
 
+    btnConn.disabled = true;
+    btnConn.textContent = '连接中...';
+    $('port-select').disabled = true;
+    $('btn-refresh-ports').disabled = true;
     try {
       const res = await window.ffApi.connect(portPath, 115200);
       setConnectedUi(true, res.portPath);
@@ -316,10 +482,13 @@
 
       const info = await window.ffApi.getInfo();
       state.deviceInfo = info;
+      state.logCount = info.logCount;
       $('sb-fw').textContent = info.fwVersion;
       $('sb-bl').textContent = info.blVersion;
       $('sb-flash').textContent = info.flashOk ? info.jedecHex : 'ERR';
       $('sb-logs').textContent = String(info.logCount);
+      $('ov-fw-ver').textContent = info.fwVersion;
+      $('ov-bl-ver').textContent = info.blVersion;
 
       if (state.appInfo && state.appInfo.settings && state.appInfo.settings.autoCheckUpdates) {
         checkCloudFirmware({ silent: true });
@@ -333,10 +502,13 @@
 
       state.streamOn = true;
       $('btn-stream').textContent = '停止采样';
+      $('btn-stream').setAttribute('aria-pressed', 'true');
       await window.ffApi.setStream(true);
     } catch (err) {
       setConnectedUi(false, null);
       toast(`连接失败: ${err.message}`, 'err');
+    } finally {
+      btnConn.disabled = false;
     }
   }
 
@@ -344,13 +516,18 @@
   $('btn-connect').addEventListener('click', connectOrDisconnect);
 
   $('btn-stream').addEventListener('click', async () => {
+    const btn = $('btn-stream');
+    const next = !state.streamOn;
+    btn.disabled = true;
     try {
-      state.streamOn = !state.streamOn;
-      await window.ffApi.setStream(state.streamOn);
-      $('btn-stream').textContent = state.streamOn ? '停止采样' : '开始采样';
-      toast(state.streamOn ? '已开启 10 Hz 数据流' : '已暂停设备数据流', 'info');
+      await window.ffApi.setStream(next);
+      state.streamOn = next;
+      btn.textContent = state.streamOn ? '停止采样' : '开始采样';
+      btn.setAttribute('aria-pressed', String(state.streamOn));
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      btn.disabled = !state.connected;
     }
   });
 
@@ -406,7 +583,6 @@
     $('live-rload').textContent = fmtResistance(d.voltageMv, d.currentMa);
     $('live-uptime').textContent = fmtUptime(d.uptimeS);
     $('live-seq').textContent = `#${d.logSeq}`;
-    $('sb-logs').textContent = String(d.logSeq + 1);
 
     // Flags
     const f = d.flags;
@@ -417,6 +593,14 @@
     const isHld = (f & FLAGS.DISPLAY_HOLD) !== 0;
     const isRec = (f & FLAGS.LOG_ACTIVE) !== 0;
     const isErr = (f & (FLAGS.ERR_INA226 | FLAGS.ERR_LM75)) !== 0;
+
+    // Only advance sidebar log count when logging is active and sequence advances (capped to ring capacity)
+    if (state.logCount !== null && isRec && state.lastLiveLogSeq !== null && d.logSeq > state.lastLiveLogSeq) {
+      const delta = d.logSeq - state.lastLiveLogSeq;
+      state.logCount = Math.min(60928, state.logCount + delta);
+      $('sb-logs').textContent = String(state.logCount);
+    }
+    state.lastLiveLogSeq = d.logSeq;
 
     $('flag-ov').className = `flag-led ${isOv ? 'active-warn' : ''}`;
     $('flag-oc').className = `flag-led ${isOc ? 'active-warn' : ''}`;
@@ -468,12 +652,19 @@
   }
 
   $('btn-energy-reset').addEventListener('click', async () => {
+    const btn = $('btn-energy-reset');
+    btn.disabled = true;
+    const prevText = btn.textContent;
+    btn.textContent = '清零中...';
     try {
       await window.ffApi.energyReset();
       resetSessionStats();
       toast('已清零累计电量与统计峰值', 'ok');
     } catch (err) {
       toast(err.message, 'err');
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = !state.connected;
     }
   });
 
@@ -492,7 +683,9 @@
 
   $('btn-chart-pause').addEventListener('click', () => {
     state.chartPaused = !state.chartPaused;
-    $('btn-chart-pause').textContent = state.chartPaused ? '继续' : '暂停';
+    const btn = $('btn-chart-pause');
+    btn.textContent = state.chartPaused ? '继续' : '暂停';
+    btn.setAttribute('aria-pressed', String(state.chartPaused));
   });
 
   $('btn-chart-clear').addEventListener('click', () => {
@@ -512,6 +705,7 @@
 
   // ==================== History Logs ====================
   function renderLogInfo(info) {
+    state.logCount = info.count;
     $('log-oldest').textContent = info.count > 0 ? `#${info.oldestSeq}` : '--';
     $('log-newest').textContent = info.count > 0 ? `#${info.newestSeq}` : '--';
     $('log-count').textContent = info.count.toLocaleString();
@@ -520,6 +714,24 @@
     $('log-start').value = Math.max(0, info.newestSeq - Math.min(info.count, 300) + 1);
     $('log-limit').value = Math.min(info.count || 300, 300);
     $('sb-logs').textContent = String(info.count);
+  }
+
+  function setLogProgress({ visible = true, value = null, text = '', tone = '' } = {}) {
+    const wrap = $('log-progress-wrap');
+    const bar = $('log-progress-bar');
+    const txt = $('log-progress-text');
+    wrap.hidden = !visible;
+    if (!visible) return;
+    if (value === null) {
+      bar.removeAttribute('value');
+    } else {
+      bar.value = Math.max(0, Math.min(100, value));
+    }
+    if (tone) bar.dataset.tone = tone;
+    else bar.removeAttribute('data-tone');
+    txt.textContent = text;
+    if (tone) txt.dataset.tone = tone;
+    else txt.removeAttribute('data-tone');
   }
 
   function renderLogTable() {
@@ -553,21 +765,28 @@
   }
 
   $('btn-log-info').addEventListener('click', async () => {
+    const btn = $('btn-log-info');
+    btn.disabled = true;
+    const prevText = btn.textContent;
+    btn.textContent = '刷新中...';
     try {
-      renderLogInfo(await window.ffApi.getLogInfo());
-      toast('已刷新 W25Q80 索引', 'ok');
+      const info = await window.ffApi.getLogInfo();
+      renderLogInfo(info);
+      setLogProgress({ visible: true, value: 100, text: `索引已刷新（${info.count.toLocaleString()} 条）`, tone: 'ok' });
     } catch (err) {
-      toast(err.message, 'err');
+      setLogProgress({ visible: true, value: 0, text: `刷新失败: ${err.message}`, tone: 'err' });
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = !state.connected;
     }
   });
 
   $('btn-log-download').addEventListener('click', async () => {
     const startSeq = Number($('log-start').value) || 0;
     const limit = Math.max(1, Number($('log-limit').value) || 100);
-    $('log-progress-wrap').hidden = false;
-    $('log-progress-bar').style.width = '0%';
-    $('log-progress-text').textContent = '0%';
+    setLogProgress({ visible: true, value: 0, text: '0% · 正在读取...' });
     $('btn-log-download').disabled = true;
+    $('btn-log-clear').disabled = true;
     try {
       const recs = await window.ffApi.downloadLogs(startSeq, limit);
       state.histRecords = recs;
@@ -582,11 +801,12 @@
         t: r.tempC,
       })));
       renderLogTable();
-      toast(`已读取 ${recs.length} 条历史记录`, 'ok');
+      setLogProgress({ visible: true, value: 100, text: `已读取 ${recs.length.toLocaleString()} 条`, tone: 'ok' });
     } catch (err) {
-      toast(`读取失败: ${err.message}`, 'err');
+      setLogProgress({ visible: true, value: 0, text: `读取失败: ${err.message}`, tone: 'err' });
     } finally {
       $('btn-log-download').disabled = !state.connected;
+      $('btn-log-clear').disabled = !state.connected;
     }
   });
 
@@ -601,6 +821,15 @@
     const action = clearDialog.returnValue;
     clearDialog.returnValue = '';
     if (action !== 'confirm') return;
+    $('btn-log-clear').disabled = true;
+    $('btn-log-download').disabled = true;
+    $('btn-log-info').disabled = true;
+    setLogProgress({
+      visible: true,
+      value: null,
+      text: '正在擦除 W25Q80 日志扇区（约 10~30 秒，请勿断开 USB）...',
+      tone: 'warn',
+    });
     try {
       await window.ffApi.clearLogs();
       state.histRecords = [];
@@ -610,9 +839,13 @@
       $('btn-log-export-csv').disabled = true;
       $('btn-log-export-json').disabled = true;
       $('hist-loaded-label').textContent = '未加载数据';
-      toast('外部 Flash 日志已清空', 'ok');
+      setLogProgress({ visible: true, value: 100, text: '外部 Flash 日志已清空', tone: 'ok' });
     } catch (err) {
-      toast(`清空失败: ${err.message}`, 'err');
+      setLogProgress({ visible: true, value: 0, text: `清空失败: ${err.message}`, tone: 'err' });
+    } finally {
+      $('btn-log-clear').disabled = !state.connected;
+      $('btn-log-download').disabled = !state.connected;
+      $('btn-log-info').disabled = !state.connected;
     }
   });
 
@@ -658,20 +891,32 @@
     setCfgDirty(markDirty);
   }
 
+  function numOr(id, fallback) {
+    const raw = $(id).value.trim();
+    if (raw === '') return fallback;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function clearCfgValidation() {
+    $('cfg-vpmin').removeAttribute('aria-invalid');
+    $('cfg-vpmax').removeAttribute('aria-invalid');
+  }
+
   function readCfgFromForm() {
     return {
       seq: state.cfg.seq || 0,
-      shunt_uohm: Math.round(Number($('cfg-shunt').value) || 500),
-      v_gain_ppm: Math.round(Number($('cfg-vg').value) || 1000000),
-      v_offset_mv: Math.round(Number($('cfg-vo').value) || 0),
-      i_gain_ppm: Math.round(Number($('cfg-ig').value) || 1000000),
-      i_offset_ma: Math.round(Number($('cfg-io').value) || 0),
-      ovp_mv: Math.round((Number($('cfg-ovp').value) || 34) * 1000),
-      ocp_ma: Math.round((Number($('cfg-ocp').value) || 30) * 1000),
-      otp_01c: Math.round((Number($('cfg-otp').value) || 60) * 10),
-      vp_min_mv: Math.round((Number($('cfg-vpmin').value) || 10) * 1000),
-      vp_max_mv: Math.round((Number($('cfg-vpmax').value) || 29.2) * 1000),
-      backlight_pct: Math.round(Number($('cfg-bl').value) || 100),
+      shunt_uohm: Math.round(numOr('cfg-shunt', 500)),
+      v_gain_ppm: Math.round(numOr('cfg-vg', 1000000)),
+      v_offset_mv: Math.round(numOr('cfg-vo', 0)),
+      i_gain_ppm: Math.round(numOr('cfg-ig', 1000000)),
+      i_offset_ma: Math.round(numOr('cfg-io', 0)),
+      ovp_mv: Math.round(numOr('cfg-ovp', 34) * 1000),
+      ocp_ma: Math.round(numOr('cfg-ocp', 30) * 1000),
+      otp_01c: Math.round(numOr('cfg-otp', 60) * 10),
+      vp_min_mv: Math.round(numOr('cfg-vpmin', 10) * 1000),
+      vp_max_mv: Math.round(numOr('cfg-vpmax', 29.2) * 1000),
+      backlight_pct: Math.round(numOr('cfg-bl', 100)),
       lcd_rotation: $('cfg-rot').checked ? 1 : 0,
       lcd_invert: $('cfg-inv').checked ? 1 : 0,
       lcd_bgr: $('cfg-bgr').checked ? 1 : 0,
@@ -679,18 +924,30 @@
     };
   }
 
-  $('cfg-form').addEventListener('input', () => setCfgDirty(true));
+  $('cfg-form').addEventListener('input', () => {
+    setCfgDirty(true);
+    clearCfgValidation();
+    setInlineStatus($('cfg-status-msg'), '');
+  });
   $('cfg-form').addEventListener('change', () => setCfgDirty(true));
   $('cfg-bl').addEventListener('input', (e) => {
     $('cfg-bl-val').textContent = `${e.target.value}%`;
   });
 
   $('btn-cfg-read').addEventListener('click', async () => {
+    const btn = $('btn-cfg-read');
+    btn.disabled = true;
+    const prevText = btn.textContent;
+    btn.textContent = '读取中...';
     try {
       applyCfgToForm(await window.ffApi.getConfig(), false);
-      toast('已读取设备配置', 'ok');
+      clearCfgValidation();
+      setInlineStatus($('cfg-status-msg'), '已读取设备配置', 'ok', 3000);
     } catch (err) {
-      toast(err.message, 'err');
+      setInlineStatus($('cfg-status-msg'), `读取失败: ${err.message}`, 'err');
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = !state.connected;
     }
   });
 
@@ -701,21 +958,34 @@
       ovp_mv: 34000, ocp_ma: 30000, otp_01c: 600, vp_min_mv: 10000, vp_max_mv: 29200,
       backlight_pct: 100, lcd_rotation: 0, lcd_invert: 1, lcd_bgr: 0, boot_anim_disable: 0,
     }, true);
-    toast('已填入默认值（未写入设备）', 'info');
+    clearCfgValidation();
+    setInlineStatus($('cfg-status-msg'), '已填入默认值（未写入设备）', 'info', 3500);
   });
 
   $('btn-cfg-save').addEventListener('click', async () => {
     const cfg = readCfgFromForm();
     if (cfg.vp_max_mv <= cfg.vp_min_mv) {
-      return toast('VP% 100% 电压必须大于 0% 电压', 'warn');
+      $('cfg-vpmin').setAttribute('aria-invalid', 'true');
+      $('cfg-vpmax').setAttribute('aria-invalid', 'true');
+      $('cfg-vpmax').focus();
+      setInlineStatus($('cfg-status-msg'), 'VP% 上限电压必须大于下限电压', 'warn');
+      return;
     }
+    const btn = $('btn-cfg-save');
+    btn.disabled = true;
+    const prevText = btn.textContent;
+    btn.textContent = '写入中...';
     try {
       await window.ffApi.setConfig(cfg);
       const reloaded = await window.ffApi.getConfig();
       applyCfgToForm(reloaded, false);
-      toast('配置已写入 W25Q80 并生效', 'ok');
+      clearCfgValidation();
+      setInlineStatus($('cfg-status-msg'), '配置已写入 W25Q80 并生效', 'ok', 4000);
     } catch (err) {
-      toast(`保存失败: ${err.message}`, 'err');
+      setInlineStatus($('cfg-status-msg'), `保存失败: ${err.message}`, 'err');
+    } finally {
+      btn.textContent = prevText;
+      btn.disabled = !state.connected;
     }
   });
 
@@ -882,6 +1152,7 @@
     if (!state.otaFile || !state.otaFile.validSize) return;
     $('btn-ota-start').disabled = true;
     $('btn-ota-pick').disabled = true;
+    $('ota-version').disabled = true;
     resetOtaSteps();
     otaDataLineEl = null;
     $('ota-progress-bar').value = 0;
@@ -889,15 +1160,14 @@
     setOtaRunState('running', '升级进行中，请勿断开 USB 供电');
     try {
       await window.ffApi.startOta(state.otaFile.filePath, $('ota-version').value);
-      toast('OTA 提交完成，设备即将重启更新', 'ok');
     } catch (err) {
       const activeStep = document.querySelector('.ota-step.active');
       if (activeStep) activeStep.className = 'ota-step error';
       setOtaRunState('error', `升级失败: ${err.message}`);
       writeOtaLog('err', 'ERR', err.message);
-      toast(`OTA 失败: ${err.message}`, 'err');
     } finally {
       $('btn-ota-pick').disabled = false;
+      $('ota-version').disabled = false;
       $('btn-ota-start').disabled = !state.connected || !state.otaFile || !state.otaFile.validSize;
     }
   });
@@ -917,14 +1187,17 @@
   });
 
   $('btn-manual-send').addEventListener('click', async () => {
+    const btn = $('btn-manual-send');
     const cmd = Number($('manual-cmd').value);
     const hex = $('manual-hex').value;
+    btn.disabled = true;
     try {
       const res = await window.ffApi.sendManualCmd(cmd, hex);
       appendConsole(`[RSP] status=${res.statusName} data=${res.hex}`);
-      toast(`指令回复: ${res.statusName}`, res.status === 0 ? 'ok' : 'warn');
     } catch (err) {
-      toast(err.message, 'err');
+      appendConsole(`[ERR] ${err.message}`);
+    } finally {
+      btn.disabled = !state.connected;
     }
   });
 
@@ -947,8 +1220,11 @@
   });
 
   window.ffApi.onLogProgress((p) => {
-    $('log-progress-bar').style.width = `${p.pct}%`;
-    $('log-progress-text').textContent = `${p.loaded}/${p.total} (${p.pct}%)`;
+    setLogProgress({
+      visible: true,
+      value: p.pct,
+      text: `${p.loaded}/${p.total} (${p.pct}%)`,
+    });
   });
 
   window.ffApi.onOtaProgress((p) => {
@@ -976,42 +1252,131 @@
   });
 
   // ==================== App OTA & Firmware Update Detection ====================
+  function syncUpdateBadges() {
+    const fwHas = !!(state.fwUpdate && state.fwUpdate.evaluation && state.fwUpdate.evaluation.state === 'update-available');
+    const appHas = !!(state.appUpdate && (state.appUpdate.state === 'available' || state.appUpdate.state === 'downloaded'));
+
+    $('subtab-fw-dot').hidden = !fwHas;
+    $('subtab-app-dot').hidden = !appHas;
+
+    const navBadge = $('ota-nav-badge');
+    navBadge.hidden = !(fwHas || appHas);
+    if (fwHas && appHas) {
+      navBadge.setAttribute('aria-label', '发现新固件与上位机更新');
+      navBadge.title = '发现新固件与上位机更新';
+    } else if (fwHas) {
+      navBadge.setAttribute('aria-label', '发现新固件');
+      navBadge.title = '发现新固件';
+    } else if (appHas) {
+      navBadge.setAttribute('aria-label', '发现上位机新版');
+      navBadge.title = '发现上位机新版';
+    }
+
+    const sbBtn = $('btn-sidebar-app-ver');
+    const sbPill = $('sb-app-upd-pill');
+    sbBtn.dataset.hasUpdate = String(appHas);
+    sbPill.hidden = !appHas;
+    if (appHas) {
+      sbPill.textContent = state.appUpdate.state === 'downloaded' ? '待安装' : '可更新';
+    }
+  }
+
   function renderAppUpdateState(u) {
     if (!u) return;
+    const prevState = state.appUpdate ? state.appUpdate.state : null;
     state.appUpdate = u;
-    const box = $('app-update-box');
+
+    const card = $('app-update-card');
+    const badge = $('au-badge');
     const statusEl = $('au-status');
     const progEl = $('au-progress');
+    const progText = $('au-progress-text');
     const checkBtn = $('btn-app-check');
+    const notesBtn = $('btn-app-notes');
     const actBtn = $('btn-app-update-action');
+    const notesWrap = $('au-notes-wrap');
+    const notesBody = $('au-notes-body');
 
-    box.dataset.state = u.state || 'idle';
-    $('au-ver').textContent = `上位机 v${u.currentVersion || '--'}`;
-    progEl.hidden = u.state !== 'downloading';
-    if (u.state === 'downloading') progEl.value = u.progress || 0;
+    card.dataset.state = u.state || 'idle';
+    $('au-ver').textContent = `当前 v${u.currentVersion || '--'}`;
+    $('sb-app-ver').textContent = `上位机 v${u.currentVersion || '--'}`;
+    $('ov-app-ver').textContent = `v${u.currentVersion || '--'}`;
 
-    checkBtn.disabled = u.state === 'checking' || u.state === 'downloading';
+    const isDownloading = u.state === 'downloading';
+    progEl.hidden = !isDownloading;
+    progText.hidden = !isDownloading;
+    if (isDownloading) {
+      const pct = u.progress || 0;
+      progEl.value = pct;
+      progText.textContent = `${pct}%`;
+    }
+
+    checkBtn.disabled = u.state === 'checking' || isDownloading;
+    checkBtn.textContent = u.state === 'checking' ? '检查中...' : '检查更新';
+    notesBtn.hidden = !u.releaseUrl;
     actBtn.hidden = true;
     actBtn.disabled = false;
 
+    const notes = typeof u.releaseNotes === 'string' ? u.releaseNotes.trim() : '';
+    notesWrap.hidden = !notes;
+    notesBody.textContent = notes;
+
     if (u.state === 'idle') {
-      statusEl.textContent = u.mode === 'dev' ? '开发模式 · 仅检测版本' : '未检查更新';
+      badge.dataset.tone = 'neutral';
+      badge.textContent = u.mode === 'dev' ? '开发模式' : '未检查';
+      statusEl.textContent = u.mode === 'dev'
+        ? '当前为开发模式，仅检测云端最新版本信息，不执行原地覆盖安装。'
+        : '点击「检查更新」检测 GitHub Releases 中的最新上位机版本。';
     } else if (u.state === 'checking') {
-      statusEl.textContent = '正在检查更新...';
+      badge.dataset.tone = 'neutral';
+      badge.textContent = '检查中';
+      statusEl.textContent = '正在检查上位机最新版本...';
     } else if (u.state === 'up-to-date') {
-      statusEl.textContent = `已是最新 (v${u.version || u.currentVersion})`;
+      badge.dataset.tone = 'ok';
+      badge.textContent = '已是最新';
+      statusEl.textContent = `当前上位机 v${u.version || u.currentVersion} 已是最新发布版本。`;
     } else if (u.state === 'available') {
-      statusEl.textContent = `发现新版 v${u.version}`;
+      badge.dataset.tone = 'accent';
+      badge.textContent = `发现 v${u.version}`;
+      statusEl.textContent = u.mode === 'auto'
+        ? `发现新版上位机 v${u.version}，点击「下载更新」后台下载完成后重启即可安装。`
+        : `发现新版上位机 v${u.version}，当前模式请前往发布页手动下载安装包。`;
       actBtn.hidden = false;
       actBtn.textContent = u.mode === 'auto' ? '下载更新' : '前往下载';
     } else if (u.state === 'downloading') {
-      statusEl.textContent = `下载中 ${u.progress || 0}%`;
+      badge.dataset.tone = 'accent';
+      badge.textContent = '下载中';
+      statusEl.textContent = `正在下载上位机 v${u.version || ''} 安装包...`;
     } else if (u.state === 'downloaded') {
-      statusEl.textContent = `v${u.version} 已就绪`;
+      badge.dataset.tone = 'ok';
+      badge.textContent = '已就绪';
+      statusEl.textContent = `上位机 v${u.version} 下载完成，点击「重启安装」立即应用更新。`;
       actBtn.hidden = false;
       actBtn.textContent = '重启安装';
     } else if (u.state === 'error') {
-      statusEl.textContent = u.error || '检查更新失败';
+      badge.dataset.tone = 'err';
+      badge.textContent = '检查失败';
+      statusEl.textContent = u.error || '检查更新失败，请检查网络连接或自定义镜像源配置。';
+    }
+
+    syncUpdateBadges();
+
+    // Only surface a toast shortcut if a new update was found while the user is NOT viewing the app update pane
+    const lookingAtAppPane = state.currentView === 'ota' && state.currentOtaPane === 'app';
+    if (!lookingAtAppPane && (u.state === 'available' || u.state === 'downloaded') && prevState !== u.state && u.version && state.lastNotifiedAppVer !== `${u.state}:${u.version}`) {
+      state.lastNotifiedAppVer = `${u.state}:${u.version}`;
+      toast(
+        u.state === 'downloaded' ? `上位机 v${u.version} 已下载就绪` : `发现上位机新版 v${u.version}`,
+        'info',
+        {
+          tag: 'update-app',
+          actionLabel: '前往查看',
+          onAction: () => {
+            switchView('ota');
+            switchOtaSubpane('app');
+          },
+        }
+      );
     }
   }
 
@@ -1021,7 +1386,6 @@
     const desc = $('fwu-desc');
     const dlBtn = $('btn-fw-download');
     const notesBtn = $('btn-fw-notes');
-    const navBadge = $('ota-nav-badge');
 
     if (errorMsg) {
       banner.dataset.state = 'error';
@@ -1030,7 +1394,7 @@
       desc.textContent = errorMsg;
       dlBtn.hidden = true;
       notesBtn.hidden = true;
-      navBadge.hidden = true;
+      syncUpdateBadges();
       return;
     }
 
@@ -1046,28 +1410,25 @@
       desc.textContent = `当前设备 v${evaluation.currentVersion} (BL v${evaluation.blVersion || '?'}) → 最新 v${evaluation.latestVersion} (${manifest.ota.size.toLocaleString()} B · CRC32 ${manifest.ota.crc32})`;
       dlBtn.hidden = false;
       dlBtn.disabled = false;
-      navBadge.hidden = false;
+      dlBtn.textContent = '下载并载入 OTA';
     } else if (evaluation.state === 'incompatible') {
       banner.dataset.state = 'incompatible';
       badge.dataset.tone = 'warn';
       badge.textContent = '存在兼容限制';
       desc.textContent = evaluation.reason;
       dlBtn.hidden = true;
-      navBadge.hidden = true;
     } else if (evaluation.state === 'up-to-date') {
       banner.dataset.state = 'up-to-date';
       badge.dataset.tone = 'ok';
       badge.textContent = '已是最新';
       desc.textContent = `当前设备固件 v${evaluation.currentVersion} 已是最新发布版本。`;
       dlBtn.hidden = true;
-      navBadge.hidden = true;
     } else if (evaluation.state === 'ahead') {
       banner.dataset.state = 'ahead';
       badge.dataset.tone = 'neutral';
       badge.textContent = '本地超前';
       desc.textContent = evaluation.reason;
       dlBtn.hidden = true;
-      navBadge.hidden = true;
     } else {
       banner.dataset.state = 'idle';
       badge.dataset.tone = 'neutral';
@@ -1075,13 +1436,15 @@
       desc.textContent = `云端最新固件 v${manifest.version} (${manifest.ota.size.toLocaleString()} B)，连接设备后可自动对比，也可直接下载载入。`;
       dlBtn.hidden = false;
       dlBtn.disabled = false;
-      navBadge.hidden = true;
+      dlBtn.textContent = '下载并载入 OTA';
     }
+    syncUpdateBadges();
   }
 
   async function checkCloudFirmware({ silent = false } = {}) {
     const checkBtn = $('btn-fw-check');
     checkBtn.disabled = true;
+    checkBtn.textContent = '检查中...';
     if (!silent) {
       $('fwu-badge').dataset.tone = 'neutral';
       $('fwu-badge').textContent = '检测中...';
@@ -1093,21 +1456,40 @@
         : null;
       const res = await window.ffApi.checkFirmwareUpdate(payload);
       renderFwUpdateBanner(res);
-      if (!silent) {
-        if (res.evaluation.state === 'update-available') {
-          toast(`发现新固件 v${res.evaluation.latestVersion}`, 'info');
-        } else if (res.evaluation.state === 'up-to-date') {
-          toast('设备固件已是最新版本', 'ok');
+      if (silent && res.evaluation && res.evaluation.state === 'update-available') {
+        const lookingAtFwPane = state.currentView === 'ota' && state.currentOtaPane === 'fw';
+        if (!lookingAtFwPane && state.lastNotifiedFwVer !== res.evaluation.latestVersion) {
+          state.lastNotifiedFwVer = res.evaluation.latestVersion;
+          toast(`发现新固件 v${res.evaluation.latestVersion}`, 'info', {
+            tag: 'update-fw',
+            actionLabel: '前往查看',
+            onAction: () => {
+              switchView('ota');
+              switchOtaSubpane('fw');
+            },
+          });
         }
       }
     } catch (err) {
       if (!silent) {
         renderFwUpdateBanner(null, `检查固件更新失败: ${err.message}`);
-        toast(`检查固件更新失败: ${err.message}`, 'err');
       }
     } finally {
+      checkBtn.textContent = '检查更新';
       checkBtn.disabled = false;
     }
+  }
+
+  function setUpdDirty(dirty) {
+    state.updDirty = dirty;
+    $('upd-dirty-flag').hidden = !dirty;
+  }
+
+  function applySettingsToForm(settings) {
+    if (!settings) return;
+    $('upd-auto-check').checked = settings.autoCheckUpdates !== false;
+    $('upd-base-url').value = settings.updateBaseUrl || '';
+    setUpdDirty(false);
   }
 
   async function initAppInfo() {
@@ -1118,13 +1500,17 @@
       if (!$('ota-version').dataset.userEdited) {
         $('ota-version').value = `v${info.version}`;
       }
+      applySettingsToForm(info.settings);
       renderAppUpdateState(info.updateState);
       const modeNames = {
-        auto: '自动原地更新 (electron-updater)',
-        external: '外链下载提示 (未签名 macOS / Portable / deb)',
-        dev: '开发模式 (仅检查版本)',
+        auto: '自动原地更新 (NSIS)',
+        external: '外链下载提示 (Portable 便携版)',
+        dev: '开发模式 (仅检测版本)',
       };
-      $('upd-mode-info').textContent = `平台: ${info.platform}/${info.arch} · 模式: ${modeNames[info.updateMode] || info.updateMode}`;
+      $('upd-mode-info').textContent = `${info.platform}/${info.arch} · ${modeNames[info.updateMode] || info.updateMode}`;
+      $('ov-platform').textContent = `${info.platform}/${info.arch}`;
+      $('ov-fw-ver').textContent = state.deviceInfo ? state.deviceInfo.fwVersion : '未连接';
+      $('ov-bl-ver').textContent = state.deviceInfo ? state.deviceInfo.blVersion : '--';
     } catch (err) {
       console.warn('initAppInfo failed:', err);
     }
@@ -1136,22 +1522,27 @@
 
   $('btn-app-check').addEventListener('click', async () => {
     try {
-      const res = await window.ffApi.checkAppUpdate({ silent: false });
-      if (res.state === 'available') {
-        toast(`发现上位机新版 v${res.version}`, 'info');
-      } else if (res.state === 'up-to-date') {
-        toast('上位机已是最新版本', 'ok');
-      } else if (res.state === 'error') {
-        toast(res.error || '检查更新失败', 'err');
-      }
+      await window.ffApi.checkAppUpdate({ silent: false });
     } catch (err) {
-      toast(err.message, 'err');
+      renderAppUpdateState({ ...(state.appUpdate || {}), state: 'error', error: err.message });
+    }
+  });
+
+  $('btn-app-notes').addEventListener('click', async () => {
+    const url = state.appUpdate && state.appUpdate.releaseUrl;
+    if (!url) return;
+    try {
+      await window.ffApi.openExternalUrl(url);
+    } catch (err) {
+      renderAppUpdateState({ ...(state.appUpdate || {}), state: 'error', error: `打开链接失败: ${err.message}` });
     }
   });
 
   $('btn-app-update-action').addEventListener('click', async () => {
     const u = state.appUpdate;
     if (!u) return;
+    const actBtn = $('btn-app-update-action');
+    actBtn.disabled = true;
     try {
       if (u.state === 'downloaded') {
         await window.ffApi.installAppUpdate();
@@ -1163,33 +1554,45 @@
         }
       }
     } catch (err) {
-      toast(`操作失败: ${err.message}`, 'err');
+      $('au-badge').dataset.tone = 'err';
+      $('au-badge').textContent = '操作失败';
+      $('au-status').textContent = `操作失败: ${err.message}`;
+      $('app-update-card').dataset.state = 'error';
+    } finally {
+      actBtn.disabled = false;
     }
   });
 
-  const updDialog = $('dialog-update-settings');
-  $('btn-update-settings').addEventListener('click', async () => {
-    if (state.appInfo && state.appInfo.settings) {
-      $('upd-auto-check').checked = state.appInfo.settings.autoCheckUpdates !== false;
-      $('upd-base-url').value = state.appInfo.settings.updateBaseUrl || '';
-    }
-    updDialog.showModal();
+  $('form-update-settings').addEventListener('input', () => {
+    setUpdDirty(true);
+    setInlineStatus($('upd-settings-msg'), '');
   });
+  $('form-update-settings').addEventListener('change', () => setUpdDirty(true));
 
-  $('btn-upd-cancel').addEventListener('click', () => updDialog.close());
+  $('btn-upd-reset').addEventListener('click', () => {
+    $('upd-base-url').value = '';
+    setUpdDirty(true);
+    setInlineStatus($('upd-settings-msg'), '已填入默认 GitHub 源（点击「保存设置」生效）', 'info');
+  });
 
   $('form-update-settings').addEventListener('submit', async (e) => {
     e.preventDefault();
+    const saveBtn = $('btn-upd-save');
+    saveBtn.disabled = true;
+    saveBtn.textContent = '保存中...';
     try {
       const saved = await window.ffApi.saveUpdateSettings({
         autoCheckUpdates: $('upd-auto-check').checked,
         updateBaseUrl: $('upd-base-url').value.trim(),
       });
       if (state.appInfo) state.appInfo.settings = saved;
-      updDialog.close();
-      toast('更新设置已保存', 'ok');
+      applySettingsToForm(saved);
+      setInlineStatus($('upd-settings-msg'), '设置已保存', 'ok', 3500);
     } catch (err) {
-      toast(`保存失败: ${err.message}`, 'err');
+      setInlineStatus($('upd-settings-msg'), `保存失败: ${err.message}`, 'err');
+    } finally {
+      saveBtn.textContent = '保存设置';
+      saveBtn.disabled = false;
     }
   });
 
@@ -1201,7 +1604,10 @@
     try {
       await window.ffApi.openExternalUrl(url);
     } catch (err) {
-      toast(err.message, 'err');
+      $('fw-update-banner').dataset.state = 'error';
+      $('fwu-badge').dataset.tone = 'err';
+      $('fwu-badge').textContent = '打开失败';
+      $('fwu-desc').textContent = err.message;
     }
   });
 
@@ -1209,18 +1615,33 @@
     if (!state.fwUpdate || !state.fwUpdate.manifest) return;
     const dlBtn = $('btn-fw-download');
     const prog = $('fwu-progress');
+    const banner = $('fw-update-banner');
+    const badge = $('fwu-badge');
+    const desc = $('fwu-desc');
     dlBtn.disabled = true;
+    dlBtn.textContent = '下载中...';
     prog.hidden = false;
     prog.value = 0;
+    badge.dataset.tone = 'accent';
+    badge.textContent = '下载中...';
+    desc.textContent = `正在下载固件 v${state.fwUpdate.manifest.version} 并校验 SHA256 / CRC32...`;
     try {
       const fileInfo = await window.ffApi.downloadFirmwareUpdate(state.fwUpdate.manifest);
       setOtaFileInfo(fileInfo);
       $('ota-version').value = fileInfo.version;
       writeOtaLog('ok', 'SHA256', `${fileInfo.sha256} (Verified)`);
-      toast(`已下载并校验固件 ${fileInfo.version}，确认后点击「开始升级」`, 'ok');
+      banner.dataset.state = 'loaded';
+      badge.dataset.tone = 'ok';
+      badge.textContent = '已载入 OTA';
+      desc.textContent = `已校验固件 ${fileInfo.version}（CRC32 ${fileInfo.crc32Hex}），请在下方确认后点击「开始升级」。`;
+      dlBtn.textContent = '重新下载';
     } catch (err) {
-      toast(`下载固件失败: ${err.message}`, 'err');
+      banner.dataset.state = 'error';
+      badge.dataset.tone = 'err';
+      badge.textContent = '下载失败';
+      desc.textContent = `下载固件失败: ${err.message}`;
       writeOtaLog('err', 'DL', err.message);
+      dlBtn.textContent = '重试下载';
     } finally {
       dlBtn.disabled = false;
       prog.hidden = true;

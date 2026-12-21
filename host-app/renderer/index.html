@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark" />
   <script src="theme-init.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FF-Dynamometer</title>
+  <title>FF-PowerMeter</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -20,7 +20,7 @@
           </svg>
         </div>
         <div class="brand-meta">
-          <div class="brand-name">FF-Dynamometer</div>
+          <div class="brand-name">FF-PowerMeter</div>
           <div class="brand-ver" id="brand-ver">DC Meter</div>
         </div>
       </div>
@@ -54,8 +54,8 @@
             <path d="M9 11.5V2.8m0 0L5.8 6M9 2.8L12.2 6"/>
             <path d="M3 12.2v1.6a1.4 1.4 0 0 0 1.4 1.4h9.2a1.4 1.4 0 0 0 1.4-1.4v-1.6"/>
           </svg>
-          <span>固件升级</span>
-          <span class="nav-badge-dot" id="ota-nav-badge" hidden aria-label="发现新固件"></span>
+          <span>固件与更新</span>
+          <span class="nav-badge-dot" id="ota-nav-badge" hidden aria-label="发现可用更新"></span>
         </button>
         <button type="button" class="nav-item" role="tab" id="tab-console" aria-selected="false" data-view="console">
           <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -78,23 +78,10 @@
           <div class="di-row"><span>日志条数</span><strong id="sb-logs">--</strong></div>
         </div>
 
-        <div class="app-update-box" id="app-update-box" data-state="idle" aria-label="应用更新">
-          <div class="au-head">
-            <span class="au-ver" id="au-ver">上位机 --</span>
-            <button type="button" class="au-icon-btn" id="btn-update-settings" title="更新与镜像源设置" aria-label="更新与镜像源设置">
-              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="8" cy="8" r="2.2"/>
-                <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>
-              </svg>
-            </button>
-          </div>
-          <div class="au-status" id="au-status">未检查更新</div>
-          <progress id="au-progress" class="au-progress" max="100" value="0" hidden aria-label="上位机更新下载进度"></progress>
-          <div class="au-actions">
-            <button type="button" class="ctrl ctrl-sm au-btn" id="btn-app-check">检查更新</button>
-            <button type="button" class="ctrl ctrl-sm ctrl-primary au-btn" id="btn-app-update-action" hidden>更新</button>
-          </div>
-        </div>
+        <button type="button" class="sidebar-ver-btn" id="btn-sidebar-app-ver" title="前往上位机更新与镜像源设置">
+          <span class="sv-label" id="sb-app-ver">上位机 --</span>
+          <span class="sv-pill" id="sb-app-upd-pill" hidden>可更新</span>
+        </button>
 
         <button type="button" class="theme-btn" id="btn-theme" title="切换深色/浅色外观" aria-label="切换深色/浅色外观">
           <svg class="icon-to-light" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -268,7 +255,7 @@
                   <option value="600">60 秒 (600 点)</option>
                   <option value="0">全部缓冲</option>
                 </select>
-                <button type="button" class="ctrl ctrl-sm" id="btn-chart-pause">暂停</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-chart-pause" aria-pressed="false">暂停</button>
                 <button type="button" class="ctrl ctrl-sm" id="btn-chart-clear">清空</button>
                 <button type="button" class="ctrl ctrl-sm" id="btn-export-live">导出 CSV</button>
               </div>
@@ -322,8 +309,8 @@
             </div>
 
             <div class="prog-row" id="log-progress-wrap" hidden>
-              <div class="prog-track"><div class="prog-fill" id="log-progress-bar"></div></div>
-              <span class="prog-text" id="log-progress-text">0%</span>
+              <progress id="log-progress-bar" class="ota-progress log-progress" max="100" value="0" aria-label="历史记录操作进度"></progress>
+              <span class="prog-text" id="log-progress-text" role="status" aria-live="polite">0%</span>
             </div>
           </article>
 
@@ -370,7 +357,8 @@
               <h2 class="view-title">参数与校准配置</h2>
               <p class="card-sub">64 字节双扇区 A/B 掉电保护（IEEE CRC32），写入 W25Q80 后立即生效</p>
             </div>
-            <div class="btn-row">
+            <div class="btn-row view-actions">
+              <span class="inline-status" id="cfg-status-msg" role="status" aria-live="polite" hidden></span>
               <span class="tag-mono" id="cfg-seq-badge">SEQ --</span>
               <span class="dirty-tag" id="cfg-dirty-flag" hidden>未写入修改</span>
               <button type="button" class="ctrl" id="btn-cfg-read" disabled>读取设备</button>
@@ -454,128 +442,217 @@
           </form>
         </section>
 
-        <!-- VIEW 4: OTA FIRMWARE UPDATE -->
+        <!-- VIEW 4: FIRMWARE OTA & APP UPDATES -->
         <section id="view-ota" role="tabpanel" aria-labelledby="tab-ota" class="panel panel-ota" hidden>
           <div class="view-head">
             <div>
-              <h2 class="view-title">OTA 固件升级</h2>
-              <p class="card-sub">镜像写入 W25Q80 暂存区并校验 IEEE CRC32，重启后由 4 KB Bootloader 原子刷写</p>
+              <h2 class="view-title">固件与更新</h2>
+              <p class="card-sub">集中管理设备固件 OTA 刷写、上位机版本更新与镜像源设置</p>
             </div>
-            <span class="tag-mono">MAX 60 KB</span>
+            <div class="seg-tabs" role="tablist" aria-label="更新类别">
+              <button type="button" class="seg-tab" role="tab" id="subtab-ota-fw" aria-selected="true" aria-controls="ota-pane-fw" data-ota-pane="fw">
+                <span>设备固件 OTA</span>
+                <span class="seg-dot" id="subtab-fw-dot" hidden aria-label="有新固件"></span>
+              </button>
+              <button type="button" class="seg-tab" role="tab" id="subtab-ota-app" aria-selected="false" aria-controls="ota-pane-app" data-ota-pane="app" tabindex="-1">
+                <span>上位机与更新源</span>
+                <span class="seg-dot" id="subtab-app-dot" hidden aria-label="有上位机更新"></span>
+              </button>
+            </div>
           </div>
 
-          <article class="surface fw-update-banner" id="fw-update-banner" data-state="idle">
-            <div class="fwu-main">
-              <div class="fwu-title-row">
-                <strong class="fwu-title">云端固件更新检测</strong>
-                <span class="fwu-badge" id="fwu-badge" data-tone="neutral">未检测</span>
-              </div>
-              <div class="fwu-desc" id="fwu-desc">点击「检查更新」或连接设备后自动检测 GitHub Release 中的最新功率计固件。</div>
-              <progress id="fwu-progress" class="fwu-progress" max="100" value="0" hidden aria-label="固件下载进度"></progress>
-            </div>
-            <div class="fwu-actions">
-              <button type="button" class="ctrl ctrl-sm" id="btn-fw-notes" hidden>更新日志</button>
-              <button type="button" class="ctrl ctrl-sm" id="btn-fw-check">检查更新</button>
-              <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-fw-download" hidden>下载并载入 OTA</button>
-            </div>
-          </article>
-
-          <article class="surface ota-card">
-            <div class="ota-drop" id="ota-dropzone" data-has-file="false">
-              <div class="ota-drop-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M10 13V3.5m0 0L6.5 7M10 3.5 13.5 7"/>
-                  <path d="M3.5 13.5v1.8A1.7 1.7 0 0 0 5.2 17h9.6a1.7 1.7 0 0 0 1.7-1.7v-1.8"/>
-                </svg>
-              </div>
-              <div class="ota-file-summary">
-                <div class="ota-file-title-row">
-                  <strong class="ota-file-name" id="ota-file-name">拖放 FF-dynamometer-ota.bin 至此处</strong>
-                  <span class="ota-file-badge" id="ota-file-badge" hidden></span>
+          <!-- Sub-pane 1: Device Firmware OTA -->
+          <div id="ota-pane-fw" class="ota-subpane" role="tabpanel" aria-labelledby="subtab-ota-fw">
+            <article class="surface fw-update-banner" id="fw-update-banner" data-state="idle">
+              <div class="fwu-main">
+                <div class="fwu-title-row">
+                  <strong class="fwu-title">云端固件更新检测</strong>
+                  <span class="fwu-badge" id="fwu-badge" data-tone="neutral">未检测</span>
                 </div>
-                <div class="ota-file-path" id="ota-path-display" title="尚未选择固件文件">
-                  <span class="ota-path-dir" id="ota-path-dir">支持本地 .bin 固件二进制文件，上限 61,440 B (60 KB)</span><span class="ota-path-tail" id="ota-path-tail"></span>
+                <div class="fwu-desc" id="fwu-desc" role="status" aria-live="polite">点击「检查更新」或连接设备后自动检测 GitHub Release 中的最新功率计固件。</div>
+                <progress id="fwu-progress" class="ota-progress fwu-progress" max="100" value="0" hidden aria-label="固件下载进度"></progress>
+              </div>
+              <div class="fwu-actions">
+                <button type="button" class="ctrl ctrl-sm" id="btn-fw-notes" hidden>更新日志</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-fw-check">检查更新</button>
+                <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-fw-download" hidden>下载并载入 OTA</button>
+              </div>
+            </article>
+
+            <article class="surface ota-card">
+              <div class="ota-drop" id="ota-dropzone" data-has-file="false">
+                <div class="ota-drop-icon" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13V3.5m0 0L6.5 7M10 3.5 13.5 7"/>
+                    <path d="M3.5 13.5v1.8A1.7 1.7 0 0 0 5.2 17h9.6a1.7 1.7 0 0 0 1.7-1.7v-1.8"/>
+                  </svg>
+                </div>
+                <div class="ota-file-summary">
+                  <div class="ota-file-title-row">
+                    <strong class="ota-file-name" id="ota-file-name">拖放 FF-PowerMeter-ota.bin 至此处</strong>
+                    <span class="ota-file-badge" id="ota-file-badge" hidden></span>
+                  </div>
+                  <div class="ota-file-path" id="ota-path-display" title="尚未选择固件文件">
+                    <span class="ota-path-dir" id="ota-path-dir">支持本地 .bin 固件二进制文件，上限 61,440 B (60 KB)</span><span class="ota-path-tail" id="ota-path-tail"></span>
+                  </div>
+                </div>
+                <button type="button" class="ctrl" id="btn-ota-pick">浏览文件...</button>
+              </div>
+
+              <div class="ota-meta" id="ota-meta">
+                <div class="ota-meta-cell">
+                  <span class="ota-meta-label">文件大小</span>
+                  <strong class="ota-meta-val" id="ota-size">--</strong>
+                  <div class="ota-cap-row">
+                    <div class="ota-cap-track"><div class="ota-cap-fill" id="ota-cap-fill"></div></div>
+                    <span class="ota-meta-sub" id="ota-size-sub">0 / 60.0 KB</span>
+                  </div>
+                </div>
+                <div class="ota-meta-cell">
+                  <span class="ota-meta-label">CRC32 校验</span>
+                  <strong class="ota-meta-val" id="ota-crc">--</strong>
+                  <span class="ota-meta-sub">IEEE 802.3</span>
+                </div>
+                <div class="ota-meta-cell">
+                  <span class="ota-meta-label">分片数量</span>
+                  <strong class="ota-meta-val" id="ota-chunks">--</strong>
+                  <span class="ota-meta-sub">256 B / 包</span>
+                </div>
+                <div class="ota-meta-cell">
+                  <label class="ota-meta-label" for="ota-version">目标版本</label>
+                  <input type="text" id="ota-version" class="ctrl ctrl-sm mono ota-ver-input" placeholder="如 v1.1.1" />
+                  <span class="ota-meta-sub">写入升级头元数据</span>
                 </div>
               </div>
-              <button type="button" class="ctrl" id="btn-ota-pick">浏览文件...</button>
-            </div>
 
-            <div class="ota-meta" id="ota-meta">
-              <div class="ota-meta-cell">
-                <span class="ota-meta-label">文件大小</span>
-                <strong class="ota-meta-val" id="ota-size">--</strong>
-                <div class="ota-cap-row">
-                  <div class="ota-cap-track"><div class="ota-cap-fill" id="ota-cap-fill"></div></div>
-                  <span class="ota-meta-sub" id="ota-size-sub">0 / 60.0 KB</span>
+              <ol class="ota-steps" aria-label="升级步骤">
+                <li class="ota-step" data-step="begin">
+                  <span class="ota-step-dot" aria-hidden="true"><span>1</span></span>
+                  <span class="ota-step-title">OTA_BEGIN</span>
+                  <span class="ota-step-sub">擦除暂存区</span>
+                </li>
+                <li class="ota-step" data-step="data">
+                  <span class="ota-step-dot" aria-hidden="true"><span>2</span></span>
+                  <span class="ota-step-title">传输分片</span>
+                  <span class="ota-step-sub">256 B 写入</span>
+                </li>
+                <li class="ota-step" data-step="commit">
+                  <span class="ota-step-dot" aria-hidden="true"><span>3</span></span>
+                  <span class="ota-step-title">校验提交</span>
+                  <span class="ota-step-sub">IEEE CRC32</span>
+                </li>
+                <li class="ota-step" data-step="done">
+                  <span class="ota-step-dot" aria-hidden="true"><span>4</span></span>
+                  <span class="ota-step-title">重启刷写</span>
+                  <span class="ota-step-sub">Bootloader</span>
+                </li>
+              </ol>
+
+              <div class="ota-run-panel" id="ota-progress-wrap" data-state="idle">
+                <div class="ota-run-top">
+                  <div class="ota-status-wrap" role="status" aria-live="polite">
+                    <span class="ota-status-dot" aria-hidden="true"></span>
+                    <span id="ota-hint">请先选择 .bin 固件文件</span>
+                  </div>
+                  <div class="ota-run-right">
+                    <span class="ota-prog-stats" id="ota-progress-text">0% · 等待开始</span>
+                    <button type="button" class="ctrl ctrl-primary" id="btn-ota-start" disabled>开始升级</button>
+                  </div>
+                </div>
+                <progress id="ota-progress-bar" class="ota-progress" max="100" value="0" aria-label="OTA 升级进度"></progress>
+              </div>
+            </article>
+
+            <article class="surface ota-log-card">
+              <div class="pane-head">
+                <span class="card-title">升级日志</span>
+                <div class="btn-row">
+                  <span class="pane-meta" id="ota-log-meta">0 条</span>
+                  <button type="button" class="ctrl ctrl-sm" id="btn-ota-log-clear">清空日志</button>
                 </div>
               </div>
-              <div class="ota-meta-cell">
-                <span class="ota-meta-label">CRC32 校验</span>
-                <strong class="ota-meta-val" id="ota-crc">--</strong>
-                <span class="ota-meta-sub">IEEE 802.3</span>
+              <div class="log-view ota-log" id="ota-log" role="log" aria-live="off">
+                <div class="ota-log-empty">等待选择 .bin 固件文件。</div>
               </div>
-              <div class="ota-meta-cell">
-                <span class="ota-meta-label">分片数量</span>
-                <strong class="ota-meta-val" id="ota-chunks">--</strong>
-                <span class="ota-meta-sub">256 B / 包</span>
-              </div>
-              <div class="ota-meta-cell">
-                <label class="ota-meta-label" for="ota-version">目标版本</label>
-                <input type="text" id="ota-version" class="ctrl ctrl-sm mono ota-ver-input" value="v1.1.0" />
-                <span class="ota-meta-sub">写入升级头元数据</span>
-              </div>
-            </div>
+            </article>
+          </div>
 
-            <ol class="ota-steps" aria-label="升级步骤">
-              <li class="ota-step" data-step="begin">
-                <span class="ota-step-dot" aria-hidden="true"><span>1</span></span>
-                <span class="ota-step-title">OTA_BEGIN</span>
-                <span class="ota-step-sub">擦除暂存区</span>
-              </li>
-              <li class="ota-step" data-step="data">
-                <span class="ota-step-dot" aria-hidden="true"><span>2</span></span>
-                <span class="ota-step-title">传输分片</span>
-                <span class="ota-step-sub">256 B 写入</span>
-              </li>
-              <li class="ota-step" data-step="commit">
-                <span class="ota-step-dot" aria-hidden="true"><span>3</span></span>
-                <span class="ota-step-title">校验提交</span>
-                <span class="ota-step-sub">IEEE CRC32</span>
-              </li>
-              <li class="ota-step" data-step="done">
-                <span class="ota-step-dot" aria-hidden="true"><span>4</span></span>
-                <span class="ota-step-title">重启刷写</span>
-                <span class="ota-step-sub">Bootloader</span>
-              </li>
-            </ol>
+          <!-- Sub-pane 2: Host App Update & Mirror Source Settings -->
+          <div id="ota-pane-app" class="ota-subpane" role="tabpanel" aria-labelledby="subtab-ota-app" hidden>
+            <article class="surface app-update-card" id="app-update-card" data-state="idle" aria-label="上位机软件更新">
+              <div class="card-head au-card-head">
+                <div class="au-card-title-block">
+                  <div class="fwu-title-row">
+                    <h3 class="card-title">上位机软件更新</h3>
+                    <span class="fwu-badge" id="au-badge" data-tone="neutral">未检查</span>
+                  </div>
+                  <div class="au-card-meta">
+                    <span class="tag-mono" id="au-ver">上位机 --</span>
+                    <span class="pane-meta" id="upd-mode-info">平台: --</span>
+                  </div>
+                </div>
+                <div class="fwu-actions">
+                  <button type="button" class="ctrl ctrl-sm" id="btn-app-notes" hidden>查看发布页</button>
+                  <button type="button" class="ctrl ctrl-sm" id="btn-app-check">检查更新</button>
+                  <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-app-update-action" hidden>更新</button>
+                </div>
+              </div>
 
-            <div class="ota-run-panel" id="ota-progress-wrap" data-state="idle">
-              <div class="ota-run-top">
-                <div class="ota-status-wrap" role="status" aria-live="polite">
+              <div class="au-status-panel">
+                <div class="au-status-row">
                   <span class="ota-status-dot" aria-hidden="true"></span>
-                  <span id="ota-hint">请先选择 .bin 固件文件</span>
+                  <span class="au-status" id="au-status" role="status" aria-live="polite">未检查更新</span>
+                  <span class="ota-prog-stats" id="au-progress-text" hidden>0%</span>
                 </div>
-                <div class="ota-run-right">
-                  <span class="ota-prog-stats" id="ota-progress-text">0% · 等待开始</span>
-                  <button type="button" class="ctrl ctrl-primary" id="btn-ota-start" disabled>开始升级</button>
-                </div>
+                <progress id="au-progress" class="ota-progress" max="100" value="0" hidden aria-label="上位机更新下载进度"></progress>
               </div>
-              <progress id="ota-progress-bar" class="ota-progress" max="100" value="0" aria-label="OTA 升级进度"></progress>
-            </div>
-          </article>
 
-          <article class="surface ota-log-card">
-            <div class="pane-head">
-              <span class="card-title">升级日志</span>
-              <div class="btn-row">
-                <span class="pane-meta" id="ota-log-meta">0 条</span>
-                <button type="button" class="ctrl ctrl-sm" id="btn-ota-log-clear">清空日志</button>
+              <div class="au-notes-wrap" id="au-notes-wrap" hidden>
+                <div class="au-notes-head">更新说明</div>
+                <pre class="au-notes-body" id="au-notes-body"></pre>
               </div>
-            </div>
-            <div class="log-view ota-log" id="ota-log" role="log" aria-live="off">
-              <div class="ota-log-empty">等待选择 .bin 固件文件。</div>
-            </div>
-          </article>
+            </article>
+
+            <article class="surface upd-settings-card" aria-label="更新与镜像源设置">
+              <div class="card-head">
+                <div>
+                  <h3 class="card-title">更新与镜像源设置</h3>
+                  <p class="card-sub">同时作用于上位机应用更新与云端设备固件检测</p>
+                </div>
+                <span class="dirty-tag" id="upd-dirty-flag" hidden>未保存修改</span>
+              </div>
+
+              <form id="form-update-settings" class="upd-form">
+                <label class="check-row">
+                  <input type="checkbox" id="upd-auto-check" checked />
+                  <span><strong>自动检查更新</strong><small>启动时与连接功率计后在后台静默检查新版本</small></span>
+                </label>
+                <label class="upd-field">
+                  <span class="form-label">自定义更新源 Base URL<small>留空默认直连 GitHub Releases；如需国内镜像，请填入与 <code>releases/latest/download</code> 结构一致的 HTTPS 目录地址</small></span>
+                  <input type="url" id="upd-base-url" class="ctrl mono" placeholder="https://mirror.example.com/.../releases/latest/download" />
+                </label>
+                <div class="upd-form-footer">
+                  <span class="inline-status" id="upd-settings-msg" role="status" aria-live="polite" hidden></span>
+                  <div class="btn-row push-right">
+                    <button type="button" class="ctrl ctrl-sm" id="btn-upd-reset">恢复默认源</button>
+                    <button type="submit" class="ctrl ctrl-sm ctrl-primary" id="btn-upd-save">保存设置</button>
+                  </div>
+                </div>
+              </form>
+            </article>
+
+            <article class="surface ver-summary-card" aria-label="版本概览">
+              <div class="card-head">
+                <h3 class="card-title">版本与环境概览</h3>
+              </div>
+              <div class="kpi-row">
+                <div class="kpi-cell"><span>上位机版本</span><strong id="ov-app-ver">--</strong></div>
+                <div class="kpi-cell"><span>已连接固件</span><strong id="ov-fw-ver">--</strong></div>
+                <div class="kpi-cell"><span>Bootloader</span><strong id="ov-bl-ver">--</strong></div>
+                <div class="kpi-cell"><span>运行平台</span><strong id="ov-platform">--</strong></div>
+              </div>
+            </article>
+          </div>
         </section>
 
         <!-- VIEW 5: PROTOCOL CONSOLE & KEY REFERENCE -->
@@ -635,7 +712,7 @@
   </div>
 
   <!-- Clear Flash Confirm Dialog -->
-  <dialog id="dialog-clear-flash" class="modal-dialog" aria-labelledby="dlg-clear-title">
+  <dialog id="dialog-clear-flash" class="modal-dialog" closedby="any" aria-labelledby="dlg-clear-title">
     <h1 id="dlg-clear-title" class="dlg-title">清空 W25Q80 历史记录</h1>
     <p class="dlg-desc">将擦除全部 238 个日志扇区（约 10~30 秒），操作不可撤销。是否继续？</p>
     <form method="dialog" class="dlg-actions">
@@ -644,27 +721,7 @@
     </form>
   </dialog>
 
-  <!-- Update Settings Dialog -->
-  <dialog id="dialog-update-settings" class="modal-dialog modal-dialog-wide" aria-labelledby="dlg-upd-title">
-    <h1 id="dlg-upd-title" class="dlg-title">更新与镜像源设置</h1>
-    <form id="form-update-settings" class="upd-form">
-      <label class="check-row">
-        <input type="checkbox" id="upd-auto-check" checked />
-        <span><strong>自动检查更新</strong><small>启动时与连接功率计后后台静默检查新版本</small></span>
-      </label>
-      <label class="upd-field">
-        <span class="form-label">自定义更新源 Base URL<small>留空默认直连 GitHub Releases；如需国内镜像，请填入与 <code>releases/latest/download</code> 结构一致的 HTTPS 目录地址</small></span>
-        <input type="url" id="upd-base-url" class="ctrl mono" placeholder="https://mirror.example.com/.../releases/latest/download" />
-      </label>
-      <div class="upd-meta-line" id="upd-mode-info">模式: --</div>
-      <div class="dlg-actions">
-        <button type="button" class="ctrl" id="btn-upd-cancel">取消</button>
-        <button type="submit" class="ctrl ctrl-primary">保存设置</button>
-      </div>
-    </form>
-  </dialog>
-
-  <div class="toast-stack" id="toast-container" aria-live="polite"></div>
+  <div class="toast-stack" id="toast-container" role="region" aria-label="通知消息" aria-live="polite"></div>
 
   <script src="charts.js"></script>
   <script src="app.js"></script>
