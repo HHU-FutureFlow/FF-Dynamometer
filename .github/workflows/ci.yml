@@ -37,13 +37,13 @@ jobs:
           cmake --build --preset Release
       - name: Verify firmware outputs & generate manifest smoke check
         run: |
-          test -f firmware/build/Release/FF-dynamometer-full.bin
-          test -f firmware/build/Release/FF-dynamometer-ota.bin
+          test -f firmware/build/Release/FF-PowerMeter-full.bin
+          test -f firmware/build/Release/FF-PowerMeter-ota.bin
           VER="$(node -p "require('./host-app/package.json').version")"
           python3 firmware/tools/gen_manifest.py \
             --version "${VER}" \
-            --ota firmware/build/Release/FF-dynamometer-ota.bin \
-            --full firmware/build/Release/FF-dynamometer-full.bin \
+            --ota firmware/build/Release/FF-PowerMeter-ota.bin \
+            --full firmware/build/Release/FF-PowerMeter-full.bin \
             --config release.config.json \
             --out /tmp/firmware-manifest.json
       - name: Upload firmware build artifacts
@@ -51,8 +51,8 @@ jobs:
         with:
           name: ci-firmware-release
           path: |
-            firmware/build/Release/FF-dynamometer-full.bin
-            firmware/build/Release/FF-dynamometer-ota.bin
+            firmware/build/Release/FF-PowerMeter-full.bin
+            firmware/build/Release/FF-PowerMeter-ota.bin
           retention-days: 7
 
   host-app:

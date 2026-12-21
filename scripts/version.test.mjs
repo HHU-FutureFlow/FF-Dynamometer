@@ -20,12 +20,12 @@ function makeTempRepo(version = '1.1.0', fwHex = '0x00010100') {
 
   fs.writeFileSync(
     path.join(dir, 'host-app', 'package.json'),
-    `${JSON.stringify({ name: 'ff-dynamometer-host', version }, null, 2)}\n`,
+    `${JSON.stringify({ name: 'ff-powermeter-host', version }, null, 2)}\n`,
     'utf8'
   );
   fs.writeFileSync(
     path.join(dir, 'host-app', 'package-lock.json'),
-    `${JSON.stringify({ name: 'ff-dynamometer-host', version, packages: { '': { version } } }, null, 2)}\n`,
+    `${JSON.stringify({ name: 'ff-powermeter-host', version, packages: { '': { version } } }, null, 2)}\n`,
     'utf8'
   );
   fs.writeFileSync(
@@ -118,7 +118,7 @@ test('extractChangelogSection and buildReleaseBody include notes and SHA256', ()
 
 - Initial release
 
-[1.2.0]: https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0
+[1.2.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.2.0
 `;
   const section = extractChangelogSection(changelog, 'v1.2.0');
   assert.match(section, /OTA auto update/);
@@ -128,20 +128,20 @@ test('extractChangelogSection and buildReleaseBody include notes and SHA256', ()
   const body = buildReleaseBody({
     version: '1.2.0',
     changelogSection: section,
-    sha256Sums: 'abc123  FF-dynamometer-ota.bin\ndef456  FF-Dynamometer-1.2.0-win-x64.exe',
+    sha256Sums: 'abc123  FF-PowerMeter-ota.bin\ndef456  FF-PowerMeter-1.2.0-win-x64.exe',
     fwManifest: {
       version: '1.2.0',
       versionU32: '0x00010200',
       minHostVersion: '1.1.0',
       minBootloaderVersion: '1.0.0',
-      ota: { file: 'FF-dynamometer-ota.bin', size: 52224, maxSize: 61440, crc32: '0xAABBCCDD' },
-      full: { file: 'FF-dynamometer-full.bin', size: 56320 },
+      ota: { file: 'FF-PowerMeter-ota.bin', size: 52224, maxSize: 61440, crc32: '0xAABBCCDD' },
+      full: { file: 'FF-PowerMeter-full.bin', size: 56320 },
     },
   });
   assert.match(body, /## 更新内容 \(v1\.2\.0\)/);
   assert.match(body, /OTA auto update/);
   assert.match(body, /## SHA256 校验值/);
-  assert.match(body, /abc123  FF-dynamometer-ota\.bin/);
+  assert.match(body, /abc123  FF-PowerMeter-ota\.bin/);
   assert.match(body, /0xAABBCCDD/);
 });
 
@@ -149,8 +149,8 @@ test('buildLatestReleaseManifest maps Windows target assets', () => {
   const manifest = buildLatestReleaseManifest({
     version: '1.2.0',
     files: [
-      'FF-Dynamometer-1.2.0-win-x64.exe',
-      'FF-Dynamometer-1.2.0-win-x64-portable.exe',
+      'FF-PowerMeter-1.2.0-win-x64.exe',
+      'FF-PowerMeter-1.2.0-win-x64-portable.exe',
       'latest.yml',
     ],
     releaseDate: '2026-12-21',
@@ -160,10 +160,10 @@ test('buildLatestReleaseManifest maps Windows target assets', () => {
   assert.equal(Object.keys(manifest.assets).length, 2);
   assert.equal(
     manifest.assets['win-x64-portable'].file,
-    'FF-Dynamometer-1.2.0-win-x64-portable.exe'
+    'FF-PowerMeter-1.2.0-win-x64-portable.exe'
   );
   assert.equal(
     manifest.assets['win-x64-nsis'].file,
-    'FF-Dynamometer-1.2.0-win-x64.exe'
+    'FF-PowerMeter-1.2.0-win-x64.exe'
   );
 });

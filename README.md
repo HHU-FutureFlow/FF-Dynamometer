@@ -1,4 +1,4 @@
-# FF-Dynamometer
+# FF-PowerMeter
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -11,7 +11,7 @@
 ## 目录结构
 
 ```text
-FF-dynamometer/
+FF-PowerMeter/
 ├── firmware/                   # STM32F103C8T6 嵌入式固件（CMake / Ninja）
 │   ├── App/                    # 应用层驱动、计量引擎、按键状态机、多页 UI、开机动画与 USB 协议
 │   ├── Bootloader/             # 4 KB 掉电安全 OTA 引导程序
@@ -93,8 +93,8 @@ cmake --build --preset Release
 ```
 
 输出镜像位于 `firmware/build/Release/`：
-- `FF-dynamometer-full.bin`：完整合并镜像（Bootloader + App，ST-Link/SWD 首次烧录用）
-- `FF-dynamometer-ota.bin`：≤ 60 KB 应用镜像（供上位机 USB CDC OTA 升级用）
+- `FF-PowerMeter-full.bin`：完整合并镜像（Bootloader + App，ST-Link/SWD 首次烧录用）
+- `FF-PowerMeter-ota.bin`：≤ 60 KB 应用镜像（供上位机 USB CDC OTA 升级用）
 
 当前资源占用（Release `-Os`）：
 - **Bootloader**：Flash `1,668 / 4,096 B` (40.7%)，RAM `1,056 / 20,480 B` (5.2%)

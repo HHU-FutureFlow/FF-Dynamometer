@@ -43,15 +43,15 @@ function makeManifest(fw, overrides = {}) {
     releaseDate: '2026-12-21',
     minHostVersion: '1.1.0',
     minBootloaderVersion: '1.0.0',
-    notesUrl: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0',
+    notesUrl: 'https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.2.0',
     changelog: 'New features',
     ota: {
-      file: 'FF-dynamometer-ota.bin',
+      file: 'FF-PowerMeter-ota.bin',
       size: fw.buf.length,
       maxSize: proto.APP_MAX_SIZE,
       crc32: fw.crc32,
       sha256: fw.sha256,
-      url: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-dynamometer-ota.bin',
+      url: 'https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/download/v1.2.0/FF-PowerMeter-ota.bin',
     },
     ...overrides,
   };
@@ -71,19 +71,19 @@ async function runHttpFixtureTest() {
       if (req.url === '/firmware-manifest.json') {
         const manifest = makeManifest(fw, {
           ota: {
-            file: 'FF-dynamometer-ota.bin',
+            file: 'FF-PowerMeter-ota.bin',
             size: fw.buf.length,
             maxSize: proto.APP_MAX_SIZE,
             crc32: fw.crc32,
             sha256: fw.sha256,
-            url: `https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-dynamometer-ota.bin`,
+            url: `https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/download/v1.2.0/FF-PowerMeter-ota.bin`,
           },
         });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(manifest));
         return;
       }
-      if (req.url === '/FF-dynamometer-ota.bin') {
+      if (req.url === '/FF-PowerMeter-ota.bin') {
         if (mode === 'ok') {
           res.writeHead(200, { 'Content-Length': String(fw.buf.length) });
           res.end(fw.buf);
@@ -125,7 +125,7 @@ async function runHttpFixtureTest() {
       updateBaseUrl: mirrorBase,
       onProgress: (p) => progressEvents.push(p),
     });
-    check(dl.sourceUrl === `${mirrorBase}/FF-dynamometer-ota.bin`, 'firmware download rewrites to mirrorBase');
+    check(dl.sourceUrl === `${mirrorBase}/FF-PowerMeter-ota.bin`, 'firmware download rewrites to mirrorBase');
     check(dl.size === fw.buf.length && dl.crc32Hex === fw.crc32 && dl.sha256 === fw.sha256, 'downloaded firmware verified');
     check(fs.existsSync(dl.filePath), 'cached firmware file exists');
     check(progressEvents.length >= 1, 'download emitted progress events');
@@ -166,10 +166,10 @@ async function main() {
   assert.throws(() => validateSafeUrl('javascript:alert(1)'), /https/);
   passed++;
 
-  const asset = { file: 'FF-dynamometer-ota.bin', url: 'https://github.com/org/repo/releases/download/v1.2.0/FF-dynamometer-ota.bin' };
+  const asset = { file: 'FF-PowerMeter-ota.bin', url: 'https://github.com/org/repo/releases/download/v1.2.0/FF-PowerMeter-ota.bin' };
   check(resolveAssetDownloadUrl(asset, '') === asset.url, 'default URL kept verbatim');
   check(
-    resolveAssetDownloadUrl(asset, 'https://mirror.example.com/ff/') === 'https://mirror.example.com/ff/FF-dynamometer-ota.bin',
+    resolveAssetDownloadUrl(asset, 'https://mirror.example.com/ff/') === 'https://mirror.example.com/ff/FF-PowerMeter-ota.bin',
     'mirror URL uses flat filename layout'
   );
 
@@ -217,16 +217,16 @@ async function main() {
   const lr = parseLatestReleaseManifest({
     schemaVersion: 1,
     version: '1.2.0',
-    notesUrl: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0',
+    notesUrl: 'https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.2.0',
     releaseNotes: 'Notes',
     assets: {
       'win-x64-portable': {
-        file: 'FF-Dynamometer-1.2.0-win-x64-portable.exe',
-        url: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-Dynamometer-1.2.0-win-x64-portable.exe',
+        file: 'FF-PowerMeter-1.2.0-win-x64-portable.exe',
+        url: 'https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/download/v1.2.0/FF-PowerMeter-1.2.0-win-x64-portable.exe',
       },
     },
   });
-  check(lr.assets['win-x64-portable'].file === 'FF-Dynamometer-1.2.0-win-x64-portable.exe', 'parseLatestReleaseManifest asset');
+  check(lr.assets['win-x64-portable'].file === 'FF-PowerMeter-1.2.0-win-x64-portable.exe', 'parseLatestReleaseManifest asset');
 
   // 7. Settings persistence
   const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-settings-'));

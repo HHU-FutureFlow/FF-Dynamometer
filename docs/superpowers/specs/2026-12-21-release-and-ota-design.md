@@ -1,14 +1,14 @@
-# FF-Dynamometer 统一发版体系、上位机 OTA 与固件更新检测设计
+# FF-PowerMeter 统一发版体系、上位机 OTA 与固件更新检测设计
 
 - **日期**：2026-12-21
-- **仓库**：`HHU-FutureFlow/FF-Dynamometer`
+- **仓库**：`HHU-FutureFlow/FF-PowerMeter`
 - **范围**：版本单一来源脚本、跨平台固件测试、兼容性基线配置、GitHub Actions CI/Release 流水线、`electron-builder` 多平台打包、`electron-updater` 上位机 OTA、功率计固件更新检测与校验、更新相关 UI 及文档。
 
 ---
 
 ## 1. 目标与动机
 
-目前 `FF-Dynamometer` 仓库没有 Git tag、没有 `.github/workflows`、没有桌面端打包与自动更新，且版本号分散在 `firmware/Common/Inc/fw_layout.h`、`host-app/package.json` 和 `host-app/renderer/index.html` 三处。固件端已经具备 `GET_INFO`（上报固件与 Bootloader 版本）以及 4 阶段掉电安全 USB CDC OTA（`OTA_BEGIN` / `OTA_DATA` / `OTA_COMMIT`），但上位机尚不能自动检查云端新版本并校验下载。
+目前 `FF-PowerMeter` 仓库没有 Git tag、没有 `.github/workflows`、没有桌面端打包与自动更新，且版本号分散在 `firmware/Common/Inc/fw_layout.h`、`host-app/package.json` 和 `host-app/renderer/index.html` 三处。固件端已经具备 `GET_INFO`（上报固件与 Bootloader 版本）以及 4 阶段掉电安全 USB CDC OTA（`OTA_BEGIN` / `OTA_DATA` / `OTA_COMMIT`），但上位机尚不能自动检查云端新版本并校验下载。
 
 本设计建立一套**零服务器运维成本、开箱即用、面向开源硬件团队**的统一发版与更新体系：
 1. 推送一个 `vX.Y.Z` tag 即可自动校验版本、运行测试、编译 STM32 固件与生成清单、打包 Windows / macOS / Linux 上位机安装包，并产出 Draft GitHub Release。
@@ -32,7 +32,7 @@
 
 ## 2. 约束与现状
 
-- **GitHub 托管**：`https://github.com/HHU-FutureFlow/FF-Dynamometer.git`，当前无 tag、无 CI。
+- **GitHub 托管**：`https://github.com/HHU-FutureFlow/FF-PowerMeter.git`，当前无 tag、无 CI。
 - **原生模块约束**：`host-app` 依赖 `serialport` v12（含 C++ 原生模块 `@serialport/bindings-cpp`），必须在各目标平台/架构的原生 runner 上执行构建打包，不能单机交叉打包所有平台。
 - **安全策略**：`host-app/renderer/index.html` 配置了 `Content-Security-Policy: default-src 'self'; ...`，联网逻辑必须放在主进程。
 - **固件分区与版本编码**：
@@ -92,21 +92,21 @@
   "releaseDate": "2026-12-21",
   "minHostVersion": "1.1.0",
   "minBootloaderVersion": "1.0.0",
-  "notesUrl": "https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0",
+  "notesUrl": "https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.2.0",
   "changelog": "...",
   "ota": {
-    "file": "FF-dynamometer-ota.bin",
+    "file": "FF-PowerMeter-ota.bin",
     "size": 52224,
     "maxSize": 61440,
     "crc32": "0x12345678",
     "sha256": "<64-hex>",
-    "url": "https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-dynamometer-ota.bin"
+    "url": "https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/download/v1.2.0/FF-PowerMeter-ota.bin"
   },
   "full": {
-    "file": "FF-dynamometer-full.bin",
+    "file": "FF-PowerMeter-full.bin",
     "size": 56320,
     "sha256": "<64-hex>",
-    "url": "https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-dynamometer-full.bin"
+    "url": "https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/download/v1.2.0/FF-PowerMeter-full.bin"
   }
 }
 ```
@@ -118,15 +118,15 @@
   "schemaVersion": 1,
   "version": "1.2.0",
   "releaseDate": "2026-12-21",
-  "notesUrl": "https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0",
+  "notesUrl": "https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.2.0",
   "releaseNotes": "...",
   "assets": {
-    "win-x64-nsis": { "file": "FF-Dynamometer-1.2.0-win-x64.exe", "url": "..." },
-    "win-x64-portable": { "file": "FF-Dynamometer-1.2.0-win-x64-portable.exe", "url": "..." },
-    "mac-arm64-dmg": { "file": "FF-Dynamometer-1.2.0-mac-arm64.dmg", "url": "..." },
-    "mac-x64-dmg": { "file": "FF-Dynamometer-1.2.0-mac-x64.dmg", "url": "..." },
-    "linux-x64-appimage": { "file": "FF-Dynamometer-1.2.0-linux-x64.AppImage", "url": "..." },
-    "linux-x64-deb": { "file": "FF-Dynamometer-1.2.0-linux-x64.deb", "url": "..." }
+    "win-x64-nsis": { "file": "FF-PowerMeter-1.2.0-win-x64.exe", "url": "..." },
+    "win-x64-portable": { "file": "FF-PowerMeter-1.2.0-win-x64-portable.exe", "url": "..." },
+    "mac-arm64-dmg": { "file": "FF-PowerMeter-1.2.0-mac-arm64.dmg", "url": "..." },
+    "mac-x64-dmg": { "file": "FF-PowerMeter-1.2.0-mac-x64.dmg", "url": "..." },
+    "linux-x64-appimage": { "file": "FF-PowerMeter-1.2.0-linux-x64.AppImage", "url": "..." },
+    "linux-x64-deb": { "file": "FF-PowerMeter-1.2.0-linux-x64.deb", "url": "..." }
   }
 }
 ```
@@ -143,14 +143,14 @@
     - `"dist:dir": "electron-builder --dir --publish never"`
     - `"test": "node tests/protocol.test.js && node tests/update.test.js"`
 - **配置文件（`host-app/electron-builder.yml`）**：
-  - `appId`: `edu.hhu.futureflow.ff-dynamometer`
-  - `productName`: `FF-Dynamometer`
+  - `appId`: `edu.hhu.futureflow.ff-powermeter`
+  - `productName`: `FF-PowerMeter`
   - `directories.output`: `dist`
   - `npmRebuild`: `true`（确保 `serialport` 原生模块按目标 Electron ABI 与架构重编译）
   - `asar`: `true`（`electron-builder` 自动处理 `asarUnpack` 中的 `.node` 原生库，并显式保留 `asarUnpack: ["**/*.node"]`）
   - `extraResources`: 携带 `build/updater-meta.json`（CI 打包前写入 `{ "macSigned": true|false, "buildTarget": "..." }`；本地默认 `macSigned: false`）
-  - `publish`: `[{ provider: github, owner: HHU-FutureFlow, repo: FF-Dynamometer, releaseType: draft }]`
-  - 产物格式与命名（`artifactName: "FF-Dynamometer-${version}-${os}-${arch}.${ext}"`）：
+  - `publish`: `[{ provider: github, owner: HHU-FutureFlow, repo: FF-PowerMeter, releaseType: draft }]`
+  - 产物格式与命名（`artifactName: "FF-PowerMeter-${version}-${os}-${arch}.${ext}"`）：
     - **Windows** (`x64`): `nsis`（`oneClick: false`, `allowToChangeInstallationDirectory: true`, `createDesktopShortcut: true`）+ `portable`
     - **macOS** (`arm64`, `x64`): `dmg` + `zip`（`category: public.app-category.utilities`）
     - **Linux** (`x64`): `AppImage` + `deb`（`category: Utility`, `maintainer: HHU-FutureFlow`）
@@ -164,19 +164,19 @@
   - `autoCheckUpdates`: `boolean`（默认 `true`）
   - `updateBaseUrl`: `string`（默认 `""`；留空时直连 GitHub Releases，填写后须为 `https://` 或 `http://localhost` / `http://127.0.0.1`）
 - **统一镜像契约（`updateBaseUrl`）**：
-  - 留空时默认直连 `https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/latest/download`。
+  - 留空时默认直连 `https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/latest/download`。
   - 填写自定义 `updateBaseUrl`（须为 `https://` 或 `http://localhost` / `http://127.0.0.1`，去尾斜杠）时，**采用扁平目录契约**——与 GitHub `releases/latest/download/` 结构完全一致：
     - `electron-updater`：`autoUpdater.setFeedURL({ provider: 'generic', url: updateBaseUrl })`（读取 `${updateBaseUrl}/latest*.yml` 与同名安装包）
     - `external` 上位机检测：读取 `${updateBaseUrl}/latest-release.json`，资产下载链接按 `${updateBaseUrl}/${asset.file}` 解析
     - 固件更新检测：读取 `${updateBaseUrl}/firmware-manifest.json`，固件下载链接按 `${updateBaseUrl}/${manifest.ota.file}` 解析（未配置 `updateBaseUrl` 时直接使用 `manifest.ota.url`）
-  - 因此用户可直接填入任意静态镜像目录或 GitHub Releases 反向代理地址（如 `https://mirror.example.com/HHU-FutureFlow/FF-Dynamometer/releases/latest/download`），全部请求都会走镜像且不回退直连 GitHub。
+  - 因此用户可直接填入任意静态镜像目录或 GitHub Releases 反向代理地址（如 `https://mirror.example.com/HHU-FutureFlow/FF-PowerMeter/releases/latest/download`），全部请求都会走镜像且不回退直连 GitHub。
 - **三种更新模式判定（`resolveUpdateMode`）**：
   1. `dev`：`!app.isPackaged` → 仅展示「开发模式，不执行原地更新」，允许手动测试拉取 `latest-release.json` 查看云端最新版本。
   2. `auto`：已打包且支持 `electron-updater` 原地更新：
      - Windows NSIS（非 `PORTABLE_EXECUTABLE_FILE`）
      - Linux AppImage（`Boolean(process.env.APPIMAGE)`）
      - macOS 且 `updater-meta.json` 中 `macSigned === true`
-  3. `external`：已打包但无法安全原地更新（未签名 macOS、Windows portable、Linux `.deb`）→ 拉取 `latest-release.json`（默认 `https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/latest/download/latest-release.json` 或 `${updateBaseUrl}/latest-release.json`），比对 semver 后返回对应平台/架构资产直链与 Release 页面，点击「前往下载」调用 `shell.openExternal`。
+  3. `external`：已打包但无法安全原地更新（未签名 macOS、Windows portable、Linux `.deb`）→ 拉取 `latest-release.json`（默认 `https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/latest/download/latest-release.json` 或 `${updateBaseUrl}/latest-release.json`），比对 semver 后返回对应平台/架构资产直链与 Release 页面，点击「前往下载」调用 `shell.openExternal`。
 - **`electron-updater` 行为**：
   - `autoUpdater.autoDownload = false`（由用户决定何时下载）
   - `autoUpdater.autoInstallOnAppQuit = true`
@@ -195,7 +195,7 @@
 ### 4.5 功率计固件更新检测与校验下载（`host-app/electron/fw-update-service.js`）
 
 - **清单与固件下载地址**：
-  - 默认清单：`https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/latest/download/firmware-manifest.json`，固件使用 `manifest.ota.url`。
+  - 默认清单：`https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/latest/download/firmware-manifest.json`，固件使用 `manifest.ota.url`。
   - 配置了 `updateBaseUrl` 时：清单读取 `${updateBaseUrl}/firmware-manifest.json`，固件强制改为 `${updateBaseUrl}/${manifest.ota.file}`（遵循 §4.4 统一扁平镜像契约，避免下载仍直连 GitHub）。
   - 超时 10 秒，使用 `fetch`（主进程执行，自动跟随 GitHub 302 重定向到 CDN）。
 - **纯逻辑判定函数（便于单元测试）**：
@@ -210,7 +210,7 @@
   - `verifyFirmwareBuffer(buf, otaMeta)`：依次校验 `buf.length === otaMeta.size`、`buf.length <= APP_MAX_SIZE`、SHA256、IEEE CRC32。
 - **缓存与原子写入**：
   - 下载时限制接收字节上限（≤ `61,440 B`），防异常大响应。
-  - 校验通过后写入 `app.getPath('userData')/firmware-cache/FF-dynamometer-ota-${version}.bin`（先写 `.tmp` 再 `renameSync`）。
+  - 校验通过后写入 `app.getPath('userData')/firmware-cache/FF-PowerMeter-ota-${version}.bin`（先写 `.tmp` 再 `renameSync`）。
   - 返回与 `inspectFirmwareFile()` 兼容的对象并附带 `version`，直接加载进现有 OTA 面板。
 - **IPC 契约**：
   - `fw:checkUpdate`（入参 `{ fwVersion, blVersion }`，可空，空时仅拉取最新清单信息）

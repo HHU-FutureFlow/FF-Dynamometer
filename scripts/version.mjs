@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Unified version checker & bumper for FF-Dynamometer.
+ * Unified version checker & bumper for FF-PowerMeter.
  *
  * Syncs:
  *   - host-app/package.json         ("version")

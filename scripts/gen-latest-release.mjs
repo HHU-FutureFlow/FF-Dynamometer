@@ -18,7 +18,7 @@ const ASSET_MATCHERS = [
 
 export function buildLatestReleaseManifest({
   version,
-  repo = 'HHU-FutureFlow/FF-Dynamometer',
+  repo = 'HHU-FutureFlow/FF-PowerMeter',
   files = [],
   releaseDate = new Date().toISOString().slice(0, 10),
   releaseNotes = '',
@@ -72,7 +72,7 @@ function runCli(argv) {
   }
   const manifest = buildLatestReleaseManifest({
     version: args.version,
-    repo: args.repo || 'HHU-FutureFlow/FF-Dynamometer',
+    repo: args.repo || 'HHU-FutureFlow/FF-PowerMeter',
     files,
     releaseNotes,
   });

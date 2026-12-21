@@ -35,13 +35,13 @@
    ```
 
 5. **审核并发布 Draft Release**：
-   - GitHub Actions `Release` 工作流会自动运行并创建一个 **Draft GitHub Release**（`FF-Dynamometer v1.2.0`）。
+   - GitHub Actions `Release` 工作流会自动运行并创建一个 **Draft GitHub Release**（`FF-PowerMeter v1.2.0`）。
    - Release 正文自动包含：**CHANGELOG 更新内容 + 固件元数据 + SHA256 校验值**。
    - Release 附件包含：
-     - `FF-dynamometer-full.bin`（ST-Link/SWD 完整烧录镜像）
-     - `FF-dynamometer-ota.bin`（≤ 60 KB USB CDC OTA 镜像）
+     - `FF-PowerMeter-full.bin`（ST-Link/SWD 完整烧录镜像）
+     - `FF-PowerMeter-ota.bin`（≤ 60 KB USB CDC OTA 镜像）
      - `firmware-manifest.json`（上位机固件更新检测清单）
-     - `FF-Dynamometer-<ver>-win-x64.exe`（NSIS 安装包）/ `-portable.exe`（绿色版）/ `.blockmap` / `latest.yml`
+     - `FF-PowerMeter-<ver>-win-x64.exe`（NSIS 安装包）/ `-portable.exe`（绿色版）/ `.blockmap` / `latest.yml`
      - `latest-release.json`（外链降级更新索引）
      - `SHA256SUMS.txt`（全部产物的 SHA256 校验文件）
    - 核对产物与说明无误后，在 GitHub Release 页面点击 **Publish release** 并勾选 **Set as the latest release**。
@@ -78,7 +78,7 @@
 在上位机侧栏左下角点击齿轮图标「更新与镜像源设置」，填入与 GitHub `releases/latest/download/` **目录结构完全一致的扁平 HTTPS 目录地址**（例如反向代理地址）：
 
 ```text
-https://mirror.example.com/HHU-FutureFlow/FF-Dynamometer/releases/latest/download
+https://mirror.example.com/HHU-FutureFlow/FF-PowerMeter/releases/latest/download
 ```
 
-启用后，上位机更新（`latest.yml`、`latest-release.json`、安装包）与固件更新（`firmware-manifest.json`、`FF-dynamometer-ota.bin`）都会**统一从该地址拉取**，不会回退直连 GitHub。
+启用后，上位机更新（`latest.yml`、`latest-release.json`、安装包）与固件更新（`firmware-manifest.json`、`FF-PowerMeter-ota.bin`）都会**统一从该地址拉取**，不会回退直连 GitHub。

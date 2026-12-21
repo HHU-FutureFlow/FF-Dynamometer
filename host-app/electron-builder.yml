@@ -1,5 +1,5 @@
-appId: edu.hhu.futureflow.ff-dynamometer
-productName: FF-Dynamometer
+appId: edu.hhu.futureflow.ff-powermeter
+productName: FF-PowerMeter
 copyright: Copyright (c) 2026 Hohai University FutureFlow Hardware Team
 
 directories:
@@ -32,12 +32,12 @@ npmRebuild: false
 publish:
   - provider: github
     owner: HHU-FutureFlow
-    repo: FF-Dynamometer
+    repo: FF-PowerMeter
     releaseType: draft
 
 win:
   icon: build/icon.png
-  artifactName: "FF-Dynamometer-${version}-win-${arch}.${ext}"
+  artifactName: "FF-PowerMeter-${version}-win-${arch}.${ext}"
   files:
     # Keep only win32-x64 native prebuild for @serialport/bindings-cpp
     - "!node_modules/@serialport/bindings-cpp/prebuilds/darwin-*/**"
@@ -60,10 +60,10 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: FF-Dynamometer
+  shortcutName: FF-PowerMeter
   installerLanguages:
     - zh_CN
     - en_US
 
 portable:
-  artifactName: "FF-Dynamometer-${version}-win-${arch}-portable.${ext}"
+  artifactName: "FF-PowerMeter-${version}-win-${arch}-portable.${ext}"

@@ -84,12 +84,12 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist-fw
-          cp firmware/build/Release/FF-dynamometer-full.bin dist-fw/
-          cp firmware/build/Release/FF-dynamometer-ota.bin dist-fw/
+          cp firmware/build/Release/FF-PowerMeter-full.bin dist-fw/
+          cp firmware/build/Release/FF-PowerMeter-ota.bin dist-fw/
           python3 firmware/tools/gen_manifest.py \
             --version "${{ needs.validate.outputs.version }}" \
-            --ota dist-fw/FF-dynamometer-ota.bin \
-            --full dist-fw/FF-dynamometer-full.bin \
+            --ota dist-fw/FF-PowerMeter-ota.bin \
+            --full dist-fw/FF-PowerMeter-full.bin \
             --repo "${{ github.repository }}" \
             --config release.config.json \
             --changelog-file /tmp/changelog-section.md \
@@ -200,7 +200,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
-          name: FF-Dynamometer ${{ needs.validate.outputs.tag }}
+          name: FF-PowerMeter ${{ needs.validate.outputs.tag }}
           draft: true
           prerelease: false
           body_path: /tmp/release-body.md

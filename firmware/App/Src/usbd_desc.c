@@ -6,7 +6,7 @@
 #define USBD_PID_FS                  0x5740U
 #define USBD_LANGID_STRING           0x0409U
 #define USBD_MANUFACTURER_STRING     "FF-OpenHW"
-#define USBD_PRODUCT_STRING_FS       "FF-Dynamometer"
+#define USBD_PRODUCT_STRING_FS       "FF-PowerMeter"
 #define USBD_CONFIGURATION_STRING_FS "CDC Config"
 #define USBD_INTERFACE_STRING_FS     "CDC Interface"
 

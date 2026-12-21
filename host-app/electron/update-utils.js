@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const proto = require('./protocol');
 
-const DEFAULT_REPO = 'HHU-FutureFlow/FF-Dynamometer';
+const DEFAULT_REPO = 'HHU-FutureFlow/FF-PowerMeter';
 const DEFAULT_RELEASE_BASE = `https://github.com/${DEFAULT_REPO}/releases/latest/download`;
 const SEMVER_RE = /^v?(\d+)\.(\d+)(?:\.(\d+))?$/i;
 const HEX32_RE = /^0x[0-9a-fA-F]{8}$/;

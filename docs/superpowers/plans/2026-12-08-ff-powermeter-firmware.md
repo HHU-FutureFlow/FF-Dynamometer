@@ -1,4 +1,4 @@
-# FF-Dynamometer Firmware Implementation Plan
+# FF-PowerMeter Firmware Implementation Plan
 
 > **Historical Document:** This implementation plan records the initial v1.0 firmware bring-up (`2026-12-08`). For current v1.1.0 features, build instructions, and acknowledgments, see [README.md](../../../README.md).
 
@@ -8,12 +8,12 @@
 
 **Tech Stack:** C11, CMake + Ninja, `arm-none-eabi-gcc` (target), `C:\msys64\mingw64\bin\gcc.exe` (host unit tests), Python 3 (`tools/pack_firmware.py`), `STM32Cube_FW_F1_V1.8.7` (HAL/LL + STM32 USB Device CDC).
 
-**Spec:** [2026-12-08-ff-dynamometer-firmware-design.md](../specs/2026-12-08-ff-dynamometer-firmware-design.md)
+**Spec:** [2026-12-08-ff-powermeter-firmware-design.md](../specs/2026-12-08-ff-powermeter-firmware-design.md)
 
 ## Global Constraints
 
 - Target MCU: `STM32F103C8T6` (Cortex-M3, 64 KB Flash `0x08000000–0x0800FFFF`, 1 KB page size, 20 KB SRAM `0x20000000–0x20004FFF`, `8 MHz` HSE -> `72 MHz` SYSCLK / `48 MHz` USBCLK).
-- Flash limits: `bootloader.bin <= 4096 B` (`0x08000000–0x08000FFF`), `app.bin <= 61440 B` (`0x08001000–0x0800FFFF`, `SCB->VTOR = 0x08001000`), combined `FF-dynamometer-full.bin <= 65536 B`.
+- Flash limits: `bootloader.bin <= 4096 B` (`0x08000000–0x08000FFF`), `app.bin <= 61440 B` (`0x08001000–0x0800FFFF`, `SCB->VTOR = 0x08001000`), combined `FF-PowerMeter-full.bin <= 65536 B`.
 - Exact Pinout:
   - LCD (`ST7789V 320×172`): `PA2=BLK` (active-LOW via P-MOS `FQ1`, `TIM2_CH3`), `PA3=CS`, `PA4=DC`, `PA5=RES`, `PA6=SPI_SDA` (bit-bang MOSI), `PA7=SPI_SCL` (bit-bang SCK).
   - Sensors (`I2C1` 400 kHz): `PB6=SCL`, `PB7=SDA`; `INA226` (`0x40`, `0.5 mΩ`, `IN+=VIN`, `IN-=VOUT`), `LM75BD` (`0x48`).
@@ -47,7 +47,7 @@
 - Modify: `CMakeLists.txt`, `cmake/gcc-arm-none-eabi.cmake`, `CMakePresets.json` (remove `stm32cubemx` C0 subproject)
 
 **Interfaces:**
-- Produces: Working CMake `Release` (`-Os`) build generating `bootloader.bin` (`<= 4096 B`), `app.bin` (`<= 61440 B`), `FF-dynamometer-full.bin` (`<= 65536 B`), and `FF-dynamometer-ota.bin`.
+- Produces: Working CMake `Release` (`-Os`) build generating `bootloader.bin` (`<= 4096 B`), `app.bin` (`<= 61440 B`), `FF-PowerMeter-full.bin` (`<= 65536 B`), and `FF-PowerMeter-ota.bin`.
 
 - [ ] **Step 1: Initialize clean git commit of original repo + design docs, then replace C0 Drivers with F1 Drivers & Middleware**
   Commit current baseline + `docs/superpowers/` first, remove `STM32C0*` HAL/CMSIS/startup/linker files, and copy `CMSIS`, `STM32F1xx_HAL_Driver`, `STM32_USB_Device_Library` (`Core` + `Class/CDC`), and `startup_stm32f103xb.s` from `STM32Cube_FW_F1_V1.8.7`.
@@ -57,7 +57,7 @@
   - `APP.ld`: `FLASH (rx) : ORIGIN = 0x08001000, LENGTH = 60K`, `RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 20K`, `_Min_Stack_Size = 0x600`, `_Min_Heap_Size = 0x200`.
 
 - [ ] **Step 3: Write `tools/pack_firmware.py` size gate & image packer**
-  Verify `len(bl) <= 4096`, `len(app) <= 61440`, pad `bl` to `4096` bytes with `0xFF`, concatenate `app` -> `FF-dynamometer-full.bin`, assert `len(full) <= 65536`, copy `app` -> `FF-dynamometer-ota.bin`, print exact byte/percentage usage, and exit non-zero on overflow.
+  Verify `len(bl) <= 4096`, `len(app) <= 61440`, pad `bl` to `4096` bytes with `0xFF`, concatenate `app` -> `FF-PowerMeter-full.bin`, assert `len(full) <= 65536`, copy `app` -> `FF-PowerMeter-ota.bin`, print exact byte/percentage usage, and exit non-zero on overflow.
 
 - [ ] **Step 4: Write minimal `Bootloader/Src/bl_main.c`, `Core/Src/system_stm32f1xx.c` (`USER_VECT_TAB_ADDRESS` / `VECT_TAB_OFFSET = 0x1000`), `Core/Src/main.c` (`72 MHz` HSE PLL + `48 MHz` USBCLK), and update `CMakeLists.txt` + `cmake/gcc-arm-none-eabi.cmake` (`-mcpu=cortex-m3 -mthumb`)**
   Configure targets `bootloader.elf` and `app.elf` plus custom target `pack_firmware` running `pack_firmware.py`.
@@ -329,7 +329,7 @@
   Expected: FAIL.
 
 - [ ] **Step 3: Implement ST USB CDC (`usbd_conf.c`, `usbd_desc.c`, `usbd_cdc_if.c`) & `usb_proto.c`**
-  - Configure `VID=0x0483, PID=0x5740`, product `"FF-Dynamometer"`.
+  - Configure `VID=0x0483, PID=0x5740`, product `"FF-PowerMeter"`.
   - In `usb_cdc_init()`, pull `PA12` LOW as push-pull output for 20 ms, release to floating/USB AF, then `USBD_Init` + `USBD_Start`.
   - Use a 512-byte lock-free SPSC RX ring buffer between `CDC_Receive_FS` (ISR) and `usb_proto_poll` (main loop) so flash/I2C calls never execute inside the USB interrupt!
 
@@ -362,7 +362,7 @@
 
 - [ ] **Step 2: Build `Release` preset & verify exact binary sizes**
   Run: `cmake --preset Release; cmake --build build/Release`
-  Expected: `bootloader.bin <= 4096 B`, `app.bin <= 61440 B`, `FF-dynamometer-full.bin <= 65536 B`. Inspect `arm-none-eabi-size` output for Flash & RAM (`<= 20480 B` SRAM including heap+stack).
+  Expected: `bootloader.bin <= 4096 B`, `app.bin <= 61440 B`, `FF-PowerMeter-full.bin <= 65536 B`. Inspect `arm-none-eabi-size` output for Flash & RAM (`<= 20480 B` SRAM including heap+stack).
 
 - [ ] **Step 3: Run full host test suite `tests/run_all_tests.ps1`**
   Compile and execute all 6 host test executables (`test_crc`, `test_bl_ota`, `test_cfg_log`, `test_meter`, `test_ui`, `test_usb`).
@@ -370,5 +370,5 @@
 
 - [ ] **Step 4: Final Commit**
   ```powershell
-  git add -A; git commit -m "feat: integrate FF-dynamometer firmware and verify <=64KB build"
+  git add -A; git commit -m "feat: integrate FF-PowerMeter firmware and verify <=64KB build"
   ```

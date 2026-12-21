@@ -134,7 +134,7 @@ class AppUpdaterService {
         version: info?.version || null,
         releaseNotes: typeof info?.releaseNotes === 'string' ? info.releaseNotes : '',
         releaseUrl: info?.version
-          ? `https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v${info.version}`
+          ? `https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v${info.version}`
           : null,
         error: null,
       });

@@ -43,7 +43,7 @@ export function buildReleaseBody({ version, changelogSection = '', sha256Sums = 
   if (changelogSection && changelogSection.trim()) {
     parts.push(changelogSection.trim());
   } else {
-    parts.push(`发布 FF-Dynamometer v${cleanVer}（未在 \`CHANGELOG.md\` 中找到对应版本段落，完整提交记录请参见下方对比链接）。`);
+    parts.push(`发布 FF-PowerMeter v${cleanVer}（未在 \`CHANGELOG.md\` 中找到对应版本段落，完整提交记录请参见下方对比链接）。`);
   }
 
   if (fwManifest && fwManifest.ota) {

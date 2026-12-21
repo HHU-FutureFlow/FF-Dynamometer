@@ -1,12 +1,12 @@
 {
-  "name": "ff-dynamometer-host",
+  "name": "ff-powermeter-host",
   "version": "1.1.1",
-  "description": "FF-Dynamometer Electron Desktop Host Application",
+  "description": "FF-PowerMeter Electron Desktop Host Application",
   "author": "Hohai University FutureFlow Hardware Team",
-  "homepage": "https://github.com/HHU-FutureFlow/FF-Dynamometer",
+  "homepage": "https://github.com/HHU-FutureFlow/FF-PowerMeter",
   "repository": {
     "type": "git",
-    "url": "https://github.com/HHU-FutureFlow/FF-Dynamometer.git"
+    "url": "https://github.com/HHU-FutureFlow/FF-PowerMeter.git"
   },
   "main": "electron/main.js",
   "scripts": {

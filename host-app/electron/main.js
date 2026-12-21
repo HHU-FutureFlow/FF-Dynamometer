@@ -33,7 +33,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 660,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141619' : '#f2f3f5',
-    title: 'FF-Dynamometer',
+    title: 'FF-PowerMeter',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -181,7 +181,7 @@ ipcMain.handle('cmd:manual', async (_evt, { cmd, hexPayload }) => {
 
 ipcMain.handle('file:pickFirmware', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
-    title: '选择 FF-Dynamometer OTA 固件 (.bin)',
+    title: '选择 FF-PowerMeter OTA 固件 (.bin)',
     filters: [{ name: 'Firmware Binary', extensions: ['bin'] }],
     properties: ['openFile'],
   });
@@ -246,7 +246,7 @@ ipcMain.handle('file:export', async (_evt, { defaultName, content, format }) => 
   const ext = format === 'json' ? 'json' : 'csv';
   const res = await dialog.showSaveDialog(mainWindow, {
     title: `导出 ${ext.toUpperCase()} 数据`,
-    defaultPath: defaultName || `ff-dynamometer-export.${ext}`,
+    defaultPath: defaultName || `ff-powermeter-export.${ext}`,
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
   });
   if (res.canceled || !res.filePath) return { canceled: true };

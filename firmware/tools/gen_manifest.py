@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate firmware-manifest.json for FF-Dynamometer OTA update detection."""
+"""Generate firmware-manifest.json for FF-PowerMeter OTA update detection."""
 import argparse
 import datetime
 import hashlib
@@ -99,10 +99,10 @@ def build_manifest(
 def main() -> int:
     ap = argparse.ArgumentParser(description="Generate firmware-manifest.json")
     ap.add_argument("--version", required=True, help="Release version (e.g. 1.2.0 or v1.2.0)")
-    ap.add_argument("--ota", required=True, help="Path to FF-dynamometer-ota.bin")
-    ap.add_argument("--full", required=True, help="Path to FF-dynamometer-full.bin")
+    ap.add_argument("--ota", required=True, help="Path to FF-PowerMeter-ota.bin")
+    ap.add_argument("--full", required=True, help="Path to FF-PowerMeter-full.bin")
     ap.add_argument("--out", required=True, help="Output firmware-manifest.json path")
-    ap.add_argument("--repo", default="HHU-FutureFlow/FF-Dynamometer", help="GitHub owner/repo")
+    ap.add_argument("--repo", default="HHU-FutureFlow/FF-PowerMeter", help="GitHub owner/repo")
     ap.add_argument("--config", default=None, help="Path to release.config.json")
     ap.add_argument("--min-host-version", default=None, help="Override minHostVersion")
     ap.add_argument("--min-bootloader-version", default=None, help="Override minBootloaderVersion")

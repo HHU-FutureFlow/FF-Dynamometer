@@ -1,6 +1,6 @@
 /**
  * @file board_pins.h
- * @brief STM32F103C8T6 hardware pin mapping for FF-Dynamometer.
+ * @brief STM32F103C8T6 hardware pin mapping for FF-PowerMeter.
  */
 #ifndef BOARD_PINS_H
 #define BOARD_PINS_H

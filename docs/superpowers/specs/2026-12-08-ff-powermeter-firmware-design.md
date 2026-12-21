@@ -1,4 +1,4 @@
-# FF-Dynamometer Firmware Design Specification
+# FF-PowerMeter Firmware Design Specification
 
 > **Historical Document:** This specification captures the initial v1.0 firmware bring-up design (`2026-12-08`). For current v1.1.0 features (4-page dual-key UI, Electron host app, acknowledgments, and MIT license), see [README.md](../../../README.md).
 
@@ -35,7 +35,7 @@ Build complete, production-ready firmware for the inline XT60 bidirectional DC p
 
 ## 2. Hardware Architecture & Pin Mapping (Verified from EDA Netlist)
 
-> **Important Repo Migration:** The existing repository template (`FF-dynamometer.ioc`, `CMakeLists.txt`, `Drivers/STM32C0xx_HAL_Driver`) was mistakenly initialized for `STM32C051C8T6` (which has no USB peripheral and an incompatible LQFP48 power pinout). Implementation will migrate the CMake build, startup, linker scripts, and `Drivers/` to **`STM32F103C8T6`** using `STM32Cube_FW_F1_V1.8.7`.
+> **Important Repo Migration:** The existing repository template (`FF-PowerMeter.ioc`, `CMakeLists.txt`, `Drivers/STM32C0xx_HAL_Driver`) was mistakenly initialized for `STM32C051C8T6` (which has no USB peripheral and an incompatible LQFP48 power pinout). Implementation will migrate the CMake build, startup, linker scripts, and `Drivers/` to **`STM32F103C8T6`** using `STM32Cube_FW_F1_V1.8.7`.
 
 ### 2.1 Clock & System Configuration
 - **HSE:** `8 MHz` crystal (`X1`) on `PD0`/`PD1` -> PLL × 9 -> **`72 MHz` SYSCLK**
@@ -92,8 +92,8 @@ External W25Q80 SPI NOR Flash (1024 KB = 256 × 4 KB sectors, 0x000000 - 0x0FFFF
 ### 3.2 Build Artifacts & Size Enforcement
 CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-build Python step that:
 1. Asserts `sizeof(bootloader.bin) <= 4096` and `sizeof(app.bin) <= 61440`.
-2. Produces `FF-dynamometer-full.bin` (Bootloader padded to 4096 bytes + App) ≤ 65,536 bytes for initial SWD flashing.
-3. Produces `FF-dynamometer-ota.bin` (raw `app.bin` + optional trailer/CRC info) for USB OTA upload.
+2. Produces `FF-PowerMeter-full.bin` (Bootloader padded to 4096 bytes + App) ≤ 65,536 bytes for initial SWD flashing.
+3. Produces `FF-PowerMeter-ota.bin` (raw `app.bin` + optional trailer/CRC info) for USB OTA upload.
 
 **Estimated Flash Budget:**
 - Bootloader (register-level/CMSIS + SPI2 + Flash IAP + CRC32): **~2.0–2.8 KB** (limit 4 KB)
@@ -216,7 +216,7 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
     - Cell 4: Status badge (`RUN` green, `CAU` yellow/amber on warning, `ERR` red on sensor/fault).
 
 ### 4.5 USB CDC Device & Binary Frame Protocol (*Self-defined Wire Spec*)
-- **USB Enumeration:** Standard STM32 USB FS Device CDC ACM (`VID=0x0483, PID=0x5740`, product string `"FF-Dynamometer"`). Windows 10/11 loads `usbser.sys` automatically.
+- **USB Enumeration:** Standard STM32 USB FS Device CDC ACM (`VID=0x0483, PID=0x5740`, product string `"FF-PowerMeter"`). Windows 10/11 loads `usbser.sys` automatically.
 - **Frame Format:** `[0xAA][0x55][CMD:1][LEN:2 LE][PAYLOAD:LEN][CRC16:2 LE]`
   - `LEN` range: `0 .. 264` bytes (fits in single 512 B RX/TX packet buffer).
   - `CRC16`: Standard **CRC-16/CCITT-FALSE** (`poly=0x1021, init=0xFFFF, refin=false, refout=false, xorout=0x0000`), computed over `[CMD, LEN_L, LEN_H, PAYLOAD...]` (excluding the `0xAA 0x55` sync bytes).
@@ -242,4 +242,4 @@ CMake builds two targets (`bootloader.elf/.bin` and `app.elf/.bin`) plus a post-
 
 1. **Build & Size Gate:** CMake Release (`-Os`) build succeeds with zero warnings in user code; `bootloader.bin <= 4096 B` and `app.bin <= 61440 B` (`total <= 65536 B`).
 2. **Host-Side Unit Tests (Python / GCC host test or pure-C unit tests):** Verify `CRC32`, `CRC16`, `INA226`/`LM75BD` fixed-point conversion math, `16 B` circular log indexing & wrap-around logic, and USB frame parser/encoder.
-3. **Hardware-in-the-Loop Bring-Up Checklist (to provide to user if no probe attached here):** SWD flash `FF-dynamometer-full.bin`, verify ST7789V display orientation/offsets (`col/row start`), INA226 `0x40` & LM75BD `0x48` I2C ACK, W25Q80 JEDEC ID `0xEF4014` + 0.1 s logging wrap, and Windows COM port recognition + OTA test.
+3. **Hardware-in-the-Loop Bring-Up Checklist (to provide to user if no probe attached here):** SWD flash `FF-PowerMeter-full.bin`, verify ST7789V display orientation/offsets (`col/row start`), INA226 `0x40` & LM75BD `0x48` I2C ACK, W25Q80 JEDEC ID `0xEF4014` + 0.1 s logging wrap, and Windows COM port recognition + OTA test.

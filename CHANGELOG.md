@@ -1,10 +1,13 @@
 # Changelog
 
-本文件记录 **FF-Dynamometer**（STM32F103C8T6 嵌入式固件 + Electron 桌面端上位机）的重要变更。
+本文件记录 **FF-PowerMeter**（STM32F103C8T6 嵌入式固件 + Electron 桌面端上位机）的重要变更。
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]
+
+### Changed
+- 项目整体更名为 **FF-PowerMeter**（仓库 `HHU-FutureFlow/FF-PowerMeter`、固件产物 `FF-PowerMeter-{full,ota}.bin`、USB 产品字符串 `FF-PowerMeter`、上位机 `appId` 为 `edu.hhu.futureflow.ff-powermeter`、包名为 `ff-powermeter-host`），不再保留对 v1.1.1 及更早版本的兼容设计。
 
 ## [1.1.1] - 2026-12-21
 
@@ -35,6 +38,6 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-Dynamometer/compare/v1.1.1...HEAD
-[1.1.1]: https://github.com/HHU-FutureFlow/FF-Dynamometer/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.1.0
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.1.0

@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release")
 endif()
 
-set(CMAKE_PROJECT_NAME FF-dynamometer)
+set(CMAKE_PROJECT_NAME FF-PowerMeter)
 set(CMAKE_EXPORT_COMPILE_COMMANDS TRUE)
 
 project(${CMAKE_PROJECT_NAME})
@@ -149,8 +149,8 @@ add_custom_target(pack_firmware ALL
     COMMAND ${Python3_EXECUTABLE} ../../tools/pack_firmware.py
         --bl bootloader.bin
         --app app.bin
-        --full-out FF-dynamometer-full.bin
-        --ota-out FF-dynamometer-ota.bin
+        --full-out FF-PowerMeter-full.bin
+        --ota-out FF-PowerMeter-ota.bin
     WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     COMMENT "Packing and enforcing <= 64 KB size limit"
 )

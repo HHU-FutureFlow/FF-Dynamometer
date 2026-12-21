@@ -109,7 +109,7 @@ async function downloadAndVerifyFirmware({ manifest, cacheDir, updateBaseUrl = '
   const verified = verifyFirmwareBuffer(buf, validated.ota);
 
   fs.mkdirSync(cacheDir, { recursive: true });
-  const targetPath = path.join(cacheDir, `FF-dynamometer-ota-${validated.version}.bin`);
+  const targetPath = path.join(cacheDir, `FF-PowerMeter-ota-${validated.version}.bin`);
   const tmpPath = `${targetPath}.tmp`;
   fs.writeFileSync(tmpPath, buf);
   fs.renameSync(tmpPath, targetPath);
