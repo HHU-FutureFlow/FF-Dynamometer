@@ -35,7 +35,7 @@ jobs:
             node scripts/version.mjs check --tag "${TAG}"
           else
             node scripts/version.mjs check
-            VER="$(node -p "require('./host-app/package.json').version")"
+            VER="$(node -e "const fs=require('fs'); console.log(/^version\s*=\s*\"([^\"]+)\"/m.exec(fs.readFileSync('host-app/Cargo.toml','utf8'))[1])")"
             TAG="v${VER}"
           fi
           VER="${TAG#v}"
@@ -108,44 +108,45 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: host-app/package-lock.json
-      - name: Cache Electron and electron-builder binaries
-        uses: actions/cache@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/AppData/Local/electron/Cache
-            ~/AppData/Local/electron-builder/Cache
-          key: electron-win-x64-${{ hashFiles('host-app/package-lock.json') }}
-          restore-keys: |
-            electron-win-x64-
-      - name: Install dependencies
-        working-directory: host-app
-        run: npm ci
+          workspaces: host-app
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
       - name: Run host-app tests
         working-directory: host-app
-        run: npm test
-      - name: Build Windows installers with electron-builder
+        run: cargo test
+      - name: Build native binaries & delta patch
         working-directory: host-app
-        shell: bash
+        shell: pwsh
         env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          ELECTRON_BUILDER_COMPRESSION_LEVEL: "5"
-        run: ./node_modules/.bin/electron-builder --publish never --win --x64
-      - name: Collect distributable artifacts
-        shell: bash
+          GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p out-artifacts
-          shopt -s nullglob
-          for f in host-app/dist/*.exe host-app/dist/*.blockmap host-app/dist/*.yml; do
-            cp "$f" out-artifacts/
-          done
-          ls -lh out-artifacts/
+          $extra = @()
+          try {
+            $prevTag = gh release view --json tagName --jq '.tagName' 2>$null
+            if ($prevTag -and $prevTag -match '^v(\d+\.\d+\.\d+)$') {
+              $prevVer = $Matches[1]
+              $prevExeName = "FF-PowerMeter-$prevVer-win-x64-portable.exe"
+              $prevDir = Join-Path $env:RUNNER_TEMP "prev-host"
+              New-Item -ItemType Directory -Force -Path $prevDir | Out-Null
+              gh release download $prevTag -p $prevExeName -D $prevDir 2>$null
+              $prevPath = Join-Path $prevDir $prevExeName
+              if ((Test-Path $prevPath) -and ((Get-Item $prevPath).Length -lt 16MB)) {
+                $extra = @('--prev-exe', $prevPath, '--prev-ver', $prevVer)
+              }
+            }
+          } catch {}
+          node scripts/build-release.mjs --version "${{ needs.validate.outputs.version }}" --repo "${{ github.repository }}" @extra
       - uses: actions/upload-artifact@v7
         with:
           name: release-host-win-x64
-          path: out-artifacts/*
+          path: host-app/release/*
 
   publish:
     name: Create Draft GitHub Release
@@ -170,7 +171,6 @@ jobs:
           cp downloaded-artifacts/release-firmware/* dist-all/
           cp downloaded-artifacts/release-host-win-x64/* dist-all/
 
-          # Generate latest-release.json for portable/external updater mode & mirrors
           node scripts/gen-latest-release.mjs \
             --version "${{ needs.validate.outputs.version }}" \
             --dir dist-all \
@@ -178,13 +178,11 @@ jobs:
             --changelog CHANGELOG.md \
             --out dist-all/latest-release.json
 
-          # Generate SHA256SUMS.txt covering all release artifacts
           (
             cd dist-all
-            LC_ALL=C sha256sum *.bin *.exe *.json *.yml 2>/dev/null | sort -k2 > SHA256SUMS.txt
+            LC_ALL=C sha256sum *.bin *.exe *.patch *.json *.yml 2>/dev/null | sort -k2 > SHA256SUMS.txt
           )
 
-          # Compose release body containing CHANGELOG update notes + firmware metadata + SHA256SUMS
           node scripts/changelog.mjs build-body \
             --version "${{ needs.validate.outputs.version }}" \
             --changelog CHANGELOG.md \
@@ -194,8 +192,6 @@ jobs:
 
           echo "=== Release Files ==="
           ls -lh dist-all/
-          echo "=== Release Body Preview ==="
-          cat /tmp/release-body.md
       - name: Publish Draft GitHub Release
         uses: softprops/action-gh-release@v3
         with:

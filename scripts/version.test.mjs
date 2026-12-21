@@ -19,13 +19,13 @@ function makeTempRepo(version = '1.1.0', fwHex = '0x00010100') {
   fs.mkdirSync(path.join(dir, 'firmware', 'Common', 'Inc'), { recursive: true });
 
   fs.writeFileSync(
-    path.join(dir, 'host-app', 'package.json'),
-    `${JSON.stringify({ name: 'ff-powermeter-host', version }, null, 2)}\n`,
+    path.join(dir, 'host-app', 'Cargo.toml'),
+    `[package]\nname = "ff-powermeter-native"\nversion = "${version}"\n`,
     'utf8'
   );
   fs.writeFileSync(
-    path.join(dir, 'host-app', 'package-lock.json'),
-    `${JSON.stringify({ name: 'ff-powermeter-host', version, packages: { '': { version } } }, null, 2)}\n`,
+    path.join(dir, 'host-app', 'app.manifest'),
+    `<assembly><assemblyIdentity version="${version}.0" name="FF-PowerMeter"/></assembly>\n`,
     'utf8'
   );
   fs.writeFileSync(
