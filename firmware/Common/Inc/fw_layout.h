@@ -44,7 +44,7 @@
 #define CFG_MAGIC       0x43464731UL /* "CFG1" */
 
 /* Firmware version constant */
-#define FW_VERSION_U32  0x00010101UL /* v1.1.1 */
+#define FW_VERSION_U32  0x00010200UL /* v1.2.0 */
 #define BL_VERSION_U16  0x0100U      /* v1.0 */
 
 typedef struct __attribute__((packed)) {

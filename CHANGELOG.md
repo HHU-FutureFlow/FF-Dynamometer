@@ -6,8 +6,19 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
+### Breaking Changes
+- **项目全面更名为 FF-PowerMeter**：仓库迁移至 `HHU-FutureFlow/FF-PowerMeter`，固件构建产物改为 `FF-PowerMeter-full.bin` / `FF-PowerMeter-ota.bin`，USB CDC 产品字符串改为 `FF-PowerMeter`，上位机 `appId` 改为 `edu.hhu.futureflow.ff-powermeter`、包名改为 `ff-powermeter-host`、Windows 安装包与便携版产物改为 `FF-PowerMeter-<ver>-win-x64*.exe`。
+- **移除对 v1.1.1 及更早版本的兼容设计**：上位机串口自动识别规则移除旧名称 `ff-dynamometer`（仅保留 `/ff-powermeter|stm32/i`）；旧版 `FF-Dynamometer` Windows 用户无法通过自动更新原地覆盖升级，需手动卸载旧版并安装 `FF-PowerMeter v1.2.0`（同时因 `userData` 目录变更，自定义镜像源需重新配置为 `/HHU-FutureFlow/FF-PowerMeter/releases/latest/download`）。
+- **提升 OTA 最低上位机版本门槛**：`release.config.json` 中 `minHostVersion` 由 `1.1.0` 提升至 `1.2.0`，旧版上位机（`v1.1.x`）将被拦截，必须先升级到 `FF-PowerMeter v1.2.0` 上位机后再执行固件 OTA；4 KB Bootloader 协议未变更，`minBootloaderVersion` 保持 `1.0.0`，已升级至新版上位机的设备仍可直接通过 USB CDC OTA 刷写 `v1.2.0` 固件。
+
 ### Changed
-- 项目整体更名为 **FF-PowerMeter**（仓库 `HHU-FutureFlow/FF-PowerMeter`、固件产物 `FF-PowerMeter-{full,ota}.bin`、USB 产品字符串 `FF-PowerMeter`、上位机 `appId` 为 `edu.hhu.futureflow.ff-powermeter`、包名为 `ff-powermeter-host`），不再保留对 v1.1.1 及更早版本的兼容设计。
+- 整合上位机应用更新与固件 OTA 面板到「固件与更新」视图，优化内联状态反馈与弹窗交互。
+- 同步更新 CI/CD 工作流、发版脚本、单元测试及文档（含 `docs/superpowers/` 历史设计与计划文档）中的项目名与链接。
+
+### Removed
+- 清理早期遗留的 3 个 `STM32C051` 模板/工具链文件：`firmware/FF-PowerMeter.ioc`、`firmware/.mxproject`、`firmware/cmake/starm-clang.cmake`（当前工程为 `STM32F103C8T6` 双区 CMake 构建，默认使用 `gcc-arm-none-eabi.cmake`）。
 
 ## [1.1.1] - 2026-12-21
 
@@ -38,6 +49,7 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.1.0

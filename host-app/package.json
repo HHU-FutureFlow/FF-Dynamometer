@@ -1,6 +1,6 @@
 {
   "name": "ff-powermeter-host",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "FF-PowerMeter Electron Desktop Host Application",
   "author": "Hohai University FutureFlow Hardware Team",
   "homepage": "https://github.com/HHU-FutureFlow/FF-PowerMeter",
