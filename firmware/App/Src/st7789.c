@@ -249,6 +249,46 @@ void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,
   CS_HIGH();
 }
 
+void st7789_draw_glyph_1bpp_hl(uint16_t x, int16_t y, uint8_t w, uint8_t h,
+                               const uint8_t *bmp,
+                               uint16_t fg, uint16_t bg,
+                               uint16_t fg_hl, uint16_t bg_hl,
+                               int16_t hl_y0, int16_t hl_y1,
+                               int16_t clip_y0, int16_t clip_y1) {
+  if (!bmp || w == 0U || h == 0U || x >= LCD_WIDTH) return;
+  int16_t y0 = (y < clip_y0) ? clip_y0 : y;
+  int16_t y1 = ((int16_t)(y + h) > clip_y1) ? clip_y1 : (int16_t)(y + h);
+  if (y0 < 0) y0 = 0;
+  if (y1 > (int16_t)LCD_HEIGHT) y1 = (int16_t)LCD_HEIGHT;
+  if (y0 >= y1) return;
+
+  uint16_t dw = (x + w > LCD_WIDTH) ? (uint16_t)(LCD_WIDTH - x) : (uint16_t)w;
+  set_window(x, (uint16_t)y0, (uint16_t)(x + dw - 1U), (uint16_t)(y1 - 1));
+
+  uint8_t row_bytes = (uint8_t)((w + 7U) / 8U);
+  DC_DATA();
+  CS_LOW();
+  for (int16_t sy = y0; sy < y1; sy++) {
+    uint8_t py = (uint8_t)(sy - y);
+    const uint8_t *row = bmp + (py * row_bytes);
+    bool in_hl = (sy >= hl_y0 && sy < hl_y1);
+    uint16_t cfg = in_hl ? fg_hl : fg;
+    uint16_t cbg = in_hl ? bg_hl : bg;
+    uint8_t fg_hi = (uint8_t)(cfg >> 8U), fg_lo = (uint8_t)(cfg & 0xFFU);
+    uint8_t bg_hi = (uint8_t)(cbg >> 8U), bg_lo = (uint8_t)(cbg & 0xFFU);
+    for (uint8_t px = 0U; px < dw; px++) {
+      if (row[px >> 3U] & (0x80U >> (px & 7U))) {
+        spi_tx_byte(fg_hi);
+        spi_tx_byte(fg_lo);
+      } else {
+        spi_tx_byte(bg_hi);
+        spi_tx_byte(bg_lo);
+      }
+    }
+  }
+  CS_HIGH();
+}
+
 void st7789_draw_rle_2bpp_fx(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                              const uint8_t *rle, uint32_t rle_len,
                              const uint16_t pal[4],

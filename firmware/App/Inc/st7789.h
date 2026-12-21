@@ -40,6 +40,12 @@ void st7789_draw_round_rect_bg(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                                uint8_t r, uint16_t border, uint16_t fill, uint16_t bg);
 void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,
                             const uint8_t *bmp, uint16_t fg, uint16_t bg);
+void st7789_draw_glyph_1bpp_hl(uint16_t x, int16_t y, uint8_t w, uint8_t h,
+                               const uint8_t *bmp,
+                               uint16_t fg, uint16_t bg,
+                               uint16_t fg_hl, uint16_t bg_hl,
+                               int16_t hl_y0, int16_t hl_y1,
+                               int16_t clip_y0, int16_t clip_y1);
 void st7789_draw_progress_bar(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                               uint8_t pct, uint16_t fg, uint16_t bg);
 void st7789_blit_rect_rgb565(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
