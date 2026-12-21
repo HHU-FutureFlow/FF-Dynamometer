@@ -1,16 +1,13 @@
 #include "ui_boot_logos.h"
 #include "st7789.h"
-#include "ui_fonts.h"
 #include "stm32f1xx_hal.h"
 #include <stddef.h>
-#include <string.h>
 
 #define BOOT_FF_BLUE      0x045CU /* #008AE0 brand blue */
 #define BOOT_FF_CYAN      0x4F5FU /* #4CE8FF bright shimmer highlight */
 #define BOOT_FF_WORD      0xEFDFU /* #EBFAFF crisp ice-white */
 #define BOOT_TF_BRK       0x05FFU /* #00BFFF electric cyan brackets */
 #define BOOT_TF_TXT       0xFFFFU /* #FFFFFF crisp white */
-#define BOOT_FOOTER_COL   0x5D59U /* #5EA8CC muted steel-cyan */
 
 static uint16_t scale_rgb565(uint16_t c, uint8_t alpha_0_255) {
   uint32_t r = (((uint32_t)(c >> 11U) & 0x1FU) * alpha_0_255 + 127U) / 255U;
@@ -24,17 +21,6 @@ static void make_pal(uint16_t fg, uint8_t alpha_0_255, uint16_t pal[4]) {
   pal[1] = scale_rgb565(fg, (uint8_t)(((uint32_t)alpha_0_255 * 1U) / 3U));
   pal[2] = scale_rgb565(fg, (uint8_t)(((uint32_t)alpha_0_255 * 2U) / 3U));
   pal[3] = scale_rgb565(fg, alpha_0_255);
-}
-
-static void draw_centered_med(uint16_t y, const char *str, uint16_t fg) {
-  size_t len = strlen(str);
-  uint16_t tw = (uint16_t)(len * FONT_MED_W);
-  uint16_t sx = (LCD_WIDTH > tw) ? (uint16_t)((LCD_WIDTH - tw) / 2U) : 0U;
-  for (size_t i = 0U; i < len; i++) {
-    st7789_draw_glyph_1bpp((uint16_t)(sx + i * FONT_MED_W), y,
-                           FONT_MED_W, FONT_MED_H,
-                           ui_font_med_glyph(str[i]), fg, COLOR_BLACK);
-  }
 }
 
 static bool wait_skip(uint32_t ms, uint8_t (*read_keys)(void)) {
@@ -127,8 +113,7 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
 
   /* ---- Act 2: TEROR FOX (4.0-Tec) ---- */
   const uint16_t tf_x = (uint16_t)((LCD_WIDTH - BOOT_TF_LOGO_W) / 2U);
-  const uint16_t tf_y = 26U;
-  const uint16_t tf_footer_y = 132U;
+  const uint16_t tf_y = (uint16_t)((LCD_HEIGHT - BOOT_TF_LOGO_H) / 2U);
   uint16_t pal_txt[4], pal_brk[4];
   make_pal(BOOT_TF_TXT, 0U, pal_txt);
 
@@ -147,8 +132,6 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
                                 g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
                                 pal_txt, pal_brk);
-    draw_centered_med(tf_footer_y, "FF-DYNAMOMETER",
-                      scale_rgb565(BOOT_FOOTER_COL, fade_in[i]));
     if (wait_skip(20U, read_keys)) goto done;
   }
 
@@ -162,8 +145,6 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
                                 g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
                                 pal_txt, pal_brk);
-    draw_centered_med(tf_footer_y, "FF-DYNAMOMETER",
-                      scale_rgb565(BOOT_FOOTER_COL, a));
     if (read_keys && read_keys() != 0U) goto done;
   }
 
