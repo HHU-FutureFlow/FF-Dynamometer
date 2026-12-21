@@ -1396,11 +1396,19 @@ fn draw_port_popover(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
         let ir = Rect::new(r.x + 6.0, r.y + 6.0 + i as f32 * 34.0, r.w - 12.0, 30.0);
         let sel = i == app.selected_port;
         let hov = app.hover_key == 700 + i as u32;
-        if sel || hov {
-            g.fill_round(ir, 6.0, (if sel { t.accent_soft } else { t.bg_hover }).with_a(alpha));
+        if sel {
+            g.fill_round(ir, 6.0, t.accent_soft.with_a(t.accent_soft.3 * alpha));
+            g.stroke_round(ir.inset(0.5), 6.0, t.accent.with_a(0.32 * alpha), 1.0);
+        } else if hov {
+            g.fill_round(ir, 6.0, t.bg_hover.with_a(t.bg_hover.3 * alpha));
         }
         let lbl = if *likely { format!("★ {fname}") } else { fname.clone() };
-        g.text(&lbl, Rect::new(ir.x + 10.0, ir.y, ir.w - 20.0, ir.h), 11.5, if sel { 2 } else { 0 }, false, 0, (if sel { t.accent } else { t.text }).with_a(alpha));
+        let fg = if sel {
+            if t.dark { Rgba::hex(0x93C5FD, alpha) } else { t.accent.with_a(alpha) }
+        } else {
+            t.text.with_a(alpha)
+        };
+        g.text(&lbl, Rect::new(ir.x + 10.0, ir.y, ir.w - 20.0, ir.h), 11.5, if sel { 2 } else { 0 }, false, 0, fg);
         push_hit(app, ir, Action::SelectPort(i), 700 + i as u32);
     }
 }
