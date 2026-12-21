@@ -56,7 +56,7 @@ async function runOtaUpdate(serialManager, filePath, versionStr, onProgress) {
     await serialManager.sendCommand(proto.CMD.STREAM_CTRL, Buffer.from([0]), 1000);
   } catch (_) {}
 
-  report('begin', 0, data.length, `发送 OTA_BEGIN (${data.length} B, CRC32=0x${imageCrc.toString(16).toUpperCase().padStart(8, '0')})...`);
+  report('begin', 0, data.length, `准备升级 (${data.length.toLocaleString()} B)...`);
   const beginRsp = await serialManager.sendCommand(
     proto.CMD.OTA_BEGIN,
     proto.encodeOtaBeginPayload(data.length, imageCrc, versionRaw),
@@ -82,16 +82,16 @@ async function runOtaUpdate(serialManager, filePath, versionStr, onProgress) {
       throw new Error(`OTA 偏移校验不匹配: 期望 ${offset + chunk.length}, 实际 ${ackOff}`);
     }
     offset = ackOff;
-    report('data', offset, data.length, `正在写入外部 Flash: ${offset} / ${data.length} B`);
+    report('data', offset, data.length, `正在写入: ${offset.toLocaleString()} / ${data.length.toLocaleString()} B`);
   }
 
-  report('commit', data.length, data.length, '校验完整镜像 CRC32 并提交升级头...');
+  report('commit', data.length, data.length, '正在提交...');
   const commitRsp = await serialManager.sendCommand(proto.CMD.OTA_COMMIT, Buffer.alloc(0), 10000);
   if (commitRsp[0] !== proto.STATUS.OK) {
     throw new Error(`OTA_COMMIT 失败: ${proto.STATUS_NAMES[commitRsp[0]] || commitRsp[0]}`);
   }
 
-  report('done', data.length, data.length, 'OTA 提交成功，设备即将重启并由 Bootloader 刷写新固件！');
+  report('done', data.length, data.length, '升级已提交，设备即将重启');
   return { ok: true, size: data.length, crc32Hex: `0x${imageCrc.toString(16).toUpperCase().padStart(8, '0')}` };
 }
 

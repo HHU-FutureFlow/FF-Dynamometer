@@ -96,7 +96,7 @@
   const histChart = new window.ScopeChart($('hist-chart'), $('hist-tooltip'), {
     enabled: { u: true, i: true, p: true, t: false },
     maxPoints: 0,
-    emptyText: '尚未读取 W25Q80 历史记录',
+    emptyText: '尚未读取历史记录',
   });
 
   function setInlineStatus(el, text, tone = 'info', autoHideMs = 0) {
@@ -393,7 +393,7 @@
     $('btn-manual-send').disabled = !connected;
     $('btn-ota-start').disabled = !connected || !state.otaFile || !state.otaFile.validSize;
     if (state.otaFile && state.otaFile.validSize && $('ota-progress-wrap').dataset.state !== 'running' && $('ota-progress-wrap').dataset.state !== 'done') {
-      setOtaRunState(connected ? 'ready' : 'idle', connected ? '固件与设备已就绪，点击「开始升级」执行 OTA' : '固件已就绪，请先在顶部连接设备');
+      setOtaRunState(connected ? 'ready' : 'idle', connected ? '点击「开始升级」开始刷写' : '请先连接设备');
     }
 
     if (!connected) {
@@ -827,7 +827,7 @@
     setLogProgress({
       visible: true,
       value: null,
-      text: '正在擦除 W25Q80 日志扇区（约 10~30 秒，请勿断开 USB）...',
+      text: '正在清空（约 10~30 秒，请勿断开 USB）...',
       tone: 'warn',
     });
     try {
@@ -839,7 +839,7 @@
       $('btn-log-export-csv').disabled = true;
       $('btn-log-export-json').disabled = true;
       $('hist-loaded-label').textContent = '未加载数据';
-      setLogProgress({ visible: true, value: 100, text: '外部 Flash 日志已清空', tone: 'ok' });
+      setLogProgress({ visible: true, value: 100, text: '已清空', tone: 'ok' });
     } catch (err) {
       setLogProgress({ visible: true, value: 0, text: `清空失败: ${err.message}`, tone: 'err' });
     } finally {
@@ -980,7 +980,7 @@
       const reloaded = await window.ffApi.getConfig();
       applyCfgToForm(reloaded, false);
       clearCfgValidation();
-      setInlineStatus($('cfg-status-msg'), '配置已写入 W25Q80 并生效', 'ok', 4000);
+      setInlineStatus($('cfg-status-msg'), '已保存', 'ok', 4000);
     } catch (err) {
       setInlineStatus($('cfg-status-msg'), `保存失败: ${err.message}`, 'err');
     } finally {
@@ -1089,7 +1089,7 @@
     const badge = $('ota-file-badge');
     badge.hidden = false;
     badge.className = `ota-file-badge ${info.validSize ? 'ok' : 'err'}`;
-    badge.textContent = info.validSize ? '校验通过' : '超出 60 KB';
+    badge.textContent = info.validSize ? '可用' : '超出 60 KB';
 
     const ratio = Math.min(100, (info.size / info.maxSize) * 100);
     $('ota-size').textContent = `${info.size.toLocaleString()} B`;
@@ -1106,11 +1106,11 @@
     $('ota-progress-bar').value = 0;
     $('ota-progress-text').textContent = '0% · 等待开始';
     if (!info.validSize) {
-      setOtaRunState('error', `固件超出 60 KB 上限 (${info.size.toLocaleString()} / ${info.maxSize.toLocaleString()} B)`);
+      setOtaRunState('error', `文件超出 60 KB 上限 (${info.size.toLocaleString()} B)`);
     } else if (!state.connected) {
-      setOtaRunState('idle', '固件已就绪，请先在顶部连接设备');
+      setOtaRunState('idle', '请先连接设备');
     } else {
-      setOtaRunState('ready', '固件与设备已就绪，点击「开始升级」执行 OTA');
+      setOtaRunState('ready', '点击「开始升级」开始刷写');
     }
 
     clearOtaLog();
@@ -1118,9 +1118,10 @@
     writeOtaLog(
       info.validSize ? 'info' : 'err',
       'SIZE',
-      `${info.size.toLocaleString()} / ${info.maxSize.toLocaleString()} B (${info.validSize ? 'OK' : 'EXCEEDS 60 KB LIMIT'})`
+      info.validSize
+        ? `${info.size.toLocaleString()} B`
+        : `${info.size.toLocaleString()} B (超出 ${info.maxSize.toLocaleString()} B 上限)`
     );
-    writeOtaLog('info', 'CRC32', info.crc32Hex);
     $('btn-ota-start').disabled = !state.connected || !info.validSize;
   }
 
@@ -1157,7 +1158,7 @@
     otaDataLineEl = null;
     $('ota-progress-bar').value = 0;
     $('ota-progress-text').textContent = '0% · 准备中...';
-    setOtaRunState('running', '升级进行中，请勿断开 USB 供电');
+    setOtaRunState('running', '升级中，请勿断开 USB');
     try {
       await window.ffApi.startOta(state.otaFile.filePath, $('ota-version').value);
     } catch (err) {
@@ -1242,9 +1243,9 @@
     }
 
     if (p.stage === 'done') {
-      setOtaRunState('done', 'OTA 提交成功，设备即将重启并由 Bootloader 刷写新固件');
+      setOtaRunState('done', '升级已提交，设备即将重启');
     } else {
-      setOtaRunState('running', '升级进行中，请勿断开 USB 供电');
+      setOtaRunState('running', '升级中，请勿断开 USB');
     }
 
     const isData = p.stage === 'data';
@@ -1325,38 +1326,38 @@
       badge.dataset.tone = 'neutral';
       badge.textContent = u.mode === 'dev' ? '开发模式' : '未检查';
       statusEl.textContent = u.mode === 'dev'
-        ? '当前为开发模式，仅检测云端最新版本信息，不执行原地覆盖安装。'
-        : '点击「检查更新」检测 GitHub Releases 中的最新上位机版本。';
+        ? '开发模式仅检查版本'
+        : '点击「检查更新」';
     } else if (u.state === 'checking') {
       badge.dataset.tone = 'neutral';
       badge.textContent = '检查中';
-      statusEl.textContent = '正在检查上位机最新版本...';
+      statusEl.textContent = '正在检查...';
     } else if (u.state === 'up-to-date') {
       badge.dataset.tone = 'ok';
       badge.textContent = '已是最新';
-      statusEl.textContent = `当前上位机 v${u.version || u.currentVersion} 已是最新发布版本。`;
+      statusEl.textContent = `已是最新 (v${u.version || u.currentVersion})`;
     } else if (u.state === 'available') {
       badge.dataset.tone = 'accent';
       badge.textContent = `发现 v${u.version}`;
       statusEl.textContent = u.mode === 'auto'
-        ? `发现新版上位机 v${u.version}，点击「下载更新」后台下载完成后重启即可安装。`
-        : `发现新版上位机 v${u.version}，当前模式请前往发布页手动下载安装包。`;
+        ? `发现新版本 v${u.version}`
+        : `发现新版本 v${u.version}，请前往下载`;
       actBtn.hidden = false;
       actBtn.textContent = u.mode === 'auto' ? '下载更新' : '前往下载';
     } else if (u.state === 'downloading') {
       badge.dataset.tone = 'accent';
       badge.textContent = '下载中';
-      statusEl.textContent = `正在下载上位机 v${u.version || ''} 安装包...`;
+      statusEl.textContent = `正在下载 v${u.version || ''}...`;
     } else if (u.state === 'downloaded') {
       badge.dataset.tone = 'ok';
       badge.textContent = '已就绪';
-      statusEl.textContent = `上位机 v${u.version} 下载完成，点击「重启安装」立即应用更新。`;
+      statusEl.textContent = `v${u.version} 下载完成，点击「重启安装」`;
       actBtn.hidden = false;
       actBtn.textContent = '重启安装';
     } else if (u.state === 'error') {
       badge.dataset.tone = 'err';
       badge.textContent = '检查失败';
-      statusEl.textContent = u.error || '检查更新失败，请检查网络连接或自定义镜像源配置。';
+      statusEl.textContent = u.error || '检查更新失败';
     }
 
     syncUpdateBadges();
@@ -1407,7 +1408,7 @@
       banner.dataset.state = 'update-available';
       badge.dataset.tone = 'accent';
       badge.textContent = `发现 v${evaluation.latestVersion}`;
-      desc.textContent = `当前设备 v${evaluation.currentVersion} (BL v${evaluation.blVersion || '?'}) → 最新 v${evaluation.latestVersion} (${manifest.ota.size.toLocaleString()} B · CRC32 ${manifest.ota.crc32})`;
+      desc.textContent = `v${evaluation.currentVersion} → v${evaluation.latestVersion}`;
       dlBtn.hidden = false;
       dlBtn.disabled = false;
       dlBtn.textContent = '下载并载入 OTA';
@@ -1421,7 +1422,7 @@
       banner.dataset.state = 'up-to-date';
       badge.dataset.tone = 'ok';
       badge.textContent = '已是最新';
-      desc.textContent = `当前设备固件 v${evaluation.currentVersion} 已是最新发布版本。`;
+      desc.textContent = `已是最新 (v${evaluation.currentVersion})`;
       dlBtn.hidden = true;
     } else if (evaluation.state === 'ahead') {
       banner.dataset.state = 'ahead';
@@ -1433,7 +1434,7 @@
       banner.dataset.state = 'idle';
       badge.dataset.tone = 'neutral';
       badge.textContent = `最新 v${manifest.version}`;
-      desc.textContent = `云端最新固件 v${manifest.version} (${manifest.ota.size.toLocaleString()} B)，连接设备后可自动对比，也可直接下载载入。`;
+      desc.textContent = `最新固件 v${manifest.version}`;
       dlBtn.hidden = false;
       dlBtn.disabled = false;
       dlBtn.textContent = '下载并载入 OTA';
@@ -1448,7 +1449,7 @@
     if (!silent) {
       $('fwu-badge').dataset.tone = 'neutral';
       $('fwu-badge').textContent = '检测中...';
-      $('fwu-desc').textContent = '正在拉取 firmware-manifest.json...';
+      $('fwu-desc').textContent = '正在检查...';
     }
     try {
       const payload = state.deviceInfo
@@ -1503,9 +1504,9 @@
       applySettingsToForm(info.settings);
       renderAppUpdateState(info.updateState);
       const modeNames = {
-        auto: '自动原地更新 (NSIS)',
-        external: '外链下载提示 (Portable 便携版)',
-        dev: '开发模式 (仅检测版本)',
+        auto: '自动更新',
+        external: '手动下载',
+        dev: '开发模式',
       };
       $('upd-mode-info').textContent = `${info.platform}/${info.arch} · ${modeNames[info.updateMode] || info.updateMode}`;
       $('ov-platform').textContent = `${info.platform}/${info.arch}`;
@@ -1572,7 +1573,7 @@
   $('btn-upd-reset').addEventListener('click', () => {
     $('upd-base-url').value = '';
     setUpdDirty(true);
-    setInlineStatus($('upd-settings-msg'), '已填入默认 GitHub 源（点击「保存设置」生效）', 'info');
+    setInlineStatus($('upd-settings-msg'), '已恢复默认（需点击保存）', 'info');
   });
 
   $('form-update-settings').addEventListener('submit', async (e) => {
@@ -1624,16 +1625,16 @@
     prog.value = 0;
     badge.dataset.tone = 'accent';
     badge.textContent = '下载中...';
-    desc.textContent = `正在下载固件 v${state.fwUpdate.manifest.version} 并校验 SHA256 / CRC32...`;
+    desc.textContent = `正在下载 v${state.fwUpdate.manifest.version}...`;
     try {
       const fileInfo = await window.ffApi.downloadFirmwareUpdate(state.fwUpdate.manifest);
       setOtaFileInfo(fileInfo);
       $('ota-version').value = fileInfo.version;
-      writeOtaLog('ok', 'SHA256', `${fileInfo.sha256} (Verified)`);
+      writeOtaLog('ok', 'DL', `已载入 ${fileInfo.version}`);
       banner.dataset.state = 'loaded';
       badge.dataset.tone = 'ok';
-      badge.textContent = '已载入 OTA';
-      desc.textContent = `已校验固件 ${fileInfo.version}（CRC32 ${fileInfo.crc32Hex}），请在下方确认后点击「开始升级」。`;
+      badge.textContent = '已载入';
+      desc.textContent = `已载入 ${fileInfo.version}，点击「开始升级」`;
       dlBtn.textContent = '重新下载';
     } catch (err) {
       banner.dataset.state = 'error';

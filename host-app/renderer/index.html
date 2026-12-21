@@ -70,15 +70,14 @@
         <div class="device-info-box" aria-label="设备信息">
           <div class="di-head">
             <span>设备信息</span>
-            <span class="di-proto">AA55 · CRC16</span>
           </div>
           <div class="di-row"><span>固件版本</span><strong id="sb-fw">--</strong></div>
           <div class="di-row"><span>引导程序</span><strong id="sb-bl">--</strong></div>
-          <div class="di-row"><span>外部 Flash</span><strong id="sb-flash">--</strong></div>
+          <div class="di-row"><span>Flash</span><strong id="sb-flash">--</strong></div>
           <div class="di-row"><span>日志条数</span><strong id="sb-logs">--</strong></div>
         </div>
 
-        <button type="button" class="sidebar-ver-btn" id="btn-sidebar-app-ver" title="前往上位机更新与镜像源设置">
+        <button type="button" class="sidebar-ver-btn" id="btn-sidebar-app-ver" title="检查更新">
           <span class="sv-label" id="sb-app-ver">上位机 --</span>
           <span class="sv-pill" id="sb-app-upd-pill" hidden>可更新</span>
         </button>
@@ -181,7 +180,7 @@
             <!-- Compact Hardware LCD Preview -->
             <article class="surface lcd-card">
               <div class="lcd-head">
-                <span class="lcd-title">ST7789V 预览</span>
+                <span class="lcd-title">屏幕预览</span>
                 <span class="tag-mono" id="mirror-page-label">MAIN</span>
               </div>
               <div class="lcd-bezel">
@@ -282,12 +281,12 @@
           <article class="surface logs-ctrl-card">
             <div class="card-head">
               <div>
-                <h2 class="card-title">W25Q80 历史记录</h2>
-                <p class="card-sub">1 MB NOR Flash，0.1 s 采样周期，环形存储上限 60,928 条</p>
+                <h2 class="card-title">历史记录</h2>
+                <p class="card-sub">0.1 s 采样，上限 60,928 条</p>
               </div>
               <div class="btn-row">
                 <button type="button" class="ctrl" id="btn-log-info" disabled>刷新索引</button>
-                <button type="button" class="ctrl ctrl-danger-outline" id="btn-log-clear" disabled>清空 Flash</button>
+                <button type="button" class="ctrl ctrl-danger-outline" id="btn-log-clear" disabled>清空记录</button>
               </div>
             </div>
 
@@ -343,7 +342,7 @@
                   </tr>
                 </thead>
                 <tbody id="log-table-body">
-                  <tr><td colspan="6" class="empty-cell">连接设备后点击「批量读取」下载 W25Q80 历史记录</td></tr>
+                  <tr><td colspan="6" class="empty-cell">连接设备后点击「批量读取」</td></tr>
                 </tbody>
               </table>
             </div>
@@ -355,15 +354,14 @@
           <div class="view-head">
             <div>
               <h2 class="view-title">参数与校准配置</h2>
-              <p class="card-sub">64 字节双扇区 A/B 掉电保护（IEEE CRC32），写入 W25Q80 后立即生效</p>
             </div>
             <div class="btn-row view-actions">
               <span class="inline-status" id="cfg-status-msg" role="status" aria-live="polite" hidden></span>
               <span class="tag-mono" id="cfg-seq-badge">SEQ --</span>
-              <span class="dirty-tag" id="cfg-dirty-flag" hidden>未写入修改</span>
+              <span class="dirty-tag" id="cfg-dirty-flag" hidden>未保存修改</span>
               <button type="button" class="ctrl" id="btn-cfg-read" disabled>读取设备</button>
               <button type="button" class="ctrl" id="btn-cfg-defaults">恢复默认</button>
-              <button type="button" class="ctrl ctrl-primary" id="btn-cfg-save" disabled>写入 Flash</button>
+              <button type="button" class="ctrl ctrl-primary" id="btn-cfg-save" disabled>保存配置</button>
             </div>
           </div>
 
@@ -375,7 +373,7 @@
                 <span class="input-unit"><input type="number" id="cfg-shunt" class="ctrl ctrl-num-wide" min="1" step="1" value="500" /><em>µΩ</em></span>
               </label>
               <label class="form-row">
-                <span class="form-label">电压增益<small>1000000 表示无修正</small></span>
+                <span class="form-label">电压增益<small>1000000 = 无修正</small></span>
                 <span class="input-unit"><input type="number" id="cfg-vg" class="ctrl ctrl-num-wide" min="500000" max="1500000" value="1000000" /><em>ppm</em></span>
               </label>
               <label class="form-row">
@@ -383,7 +381,7 @@
                 <span class="input-unit"><input type="number" id="cfg-vo" class="ctrl ctrl-num-wide" step="1" value="0" /><em>mV</em></span>
               </label>
               <label class="form-row">
-                <span class="form-label">电流增益<small>1000000 表示无修正</small></span>
+                <span class="form-label">电流增益<small>1000000 = 无修正</small></span>
                 <span class="input-unit"><input type="number" id="cfg-ig" class="ctrl ctrl-num-wide" min="500000" max="1500000" value="1000000" /><em>ppm</em></span>
               </label>
               <label class="form-row">
@@ -428,7 +426,7 @@
               </label>
               <label class="check-row">
                 <input type="checkbox" id="cfg-inv" checked />
-                <span><strong>颜色反显 (Invert)</strong><small>ST7789V IPS 面板默认开启</small></span>
+                <span><strong>颜色反显</strong><small>默认开启</small></span>
               </label>
               <label class="check-row">
                 <input type="checkbox" id="cfg-bgr" />
@@ -436,7 +434,7 @@
               </label>
               <label class="check-row">
                 <input type="checkbox" id="cfg-boot-anim-disable" />
-                <span><strong>禁用开机动画</strong><small>跳过启动 Logo 动画，开机直接进入测量界面</small></span>
+                <span><strong>禁用开机动画</strong></span>
               </label>
             </fieldset>
           </form>
@@ -447,7 +445,6 @@
           <div class="view-head">
             <div>
               <h2 class="view-title">固件与更新</h2>
-              <p class="card-sub">集中管理设备固件 OTA 刷写、上位机版本更新与镜像源设置</p>
             </div>
             <div class="seg-tabs" role="tablist" aria-label="更新类别">
               <button type="button" class="seg-tab" role="tab" id="subtab-ota-fw" aria-selected="true" aria-controls="ota-pane-fw" data-ota-pane="fw">
@@ -466,10 +463,10 @@
             <article class="surface fw-update-banner" id="fw-update-banner" data-state="idle">
               <div class="fwu-main">
                 <div class="fwu-title-row">
-                  <strong class="fwu-title">云端固件更新检测</strong>
+                  <strong class="fwu-title">固件更新</strong>
                   <span class="fwu-badge" id="fwu-badge" data-tone="neutral">未检测</span>
                 </div>
-                <div class="fwu-desc" id="fwu-desc" role="status" aria-live="polite">点击「检查更新」或连接设备后自动检测 GitHub Release 中的最新功率计固件。</div>
+                <div class="fwu-desc" id="fwu-desc" role="status" aria-live="polite">点击「检查更新」检测新固件</div>
                 <progress id="fwu-progress" class="ota-progress fwu-progress" max="100" value="0" hidden aria-label="固件下载进度"></progress>
               </div>
               <div class="fwu-actions">
@@ -489,11 +486,11 @@
                 </div>
                 <div class="ota-file-summary">
                   <div class="ota-file-title-row">
-                    <strong class="ota-file-name" id="ota-file-name">拖放 FF-PowerMeter-ota.bin 至此处</strong>
+                    <strong class="ota-file-name" id="ota-file-name">拖放 .bin 固件文件至此</strong>
                     <span class="ota-file-badge" id="ota-file-badge" hidden></span>
                   </div>
                   <div class="ota-file-path" id="ota-path-display" title="尚未选择固件文件">
-                    <span class="ota-path-dir" id="ota-path-dir">支持本地 .bin 固件二进制文件，上限 61,440 B (60 KB)</span><span class="ota-path-tail" id="ota-path-tail"></span>
+                    <span class="ota-path-dir" id="ota-path-dir">最大 60 KB</span><span class="ota-path-tail" id="ota-path-tail"></span>
                   </div>
                 </div>
                 <button type="button" class="ctrl" id="btn-ota-pick">浏览文件...</button>
@@ -509,42 +506,35 @@
                   </div>
                 </div>
                 <div class="ota-meta-cell">
-                  <span class="ota-meta-label">CRC32 校验</span>
+                  <span class="ota-meta-label">CRC32</span>
                   <strong class="ota-meta-val" id="ota-crc">--</strong>
-                  <span class="ota-meta-sub">IEEE 802.3</span>
                 </div>
                 <div class="ota-meta-cell">
-                  <span class="ota-meta-label">分片数量</span>
+                  <span class="ota-meta-label">分片</span>
                   <strong class="ota-meta-val" id="ota-chunks">--</strong>
-                  <span class="ota-meta-sub">256 B / 包</span>
                 </div>
                 <div class="ota-meta-cell">
                   <label class="ota-meta-label" for="ota-version">目标版本</label>
                   <input type="text" id="ota-version" class="ctrl ctrl-sm mono ota-ver-input" placeholder="如 v1.1.1" />
-                  <span class="ota-meta-sub">写入升级头元数据</span>
                 </div>
               </div>
 
               <ol class="ota-steps" aria-label="升级步骤">
                 <li class="ota-step" data-step="begin">
                   <span class="ota-step-dot" aria-hidden="true"><span>1</span></span>
-                  <span class="ota-step-title">OTA_BEGIN</span>
-                  <span class="ota-step-sub">擦除暂存区</span>
+                  <span class="ota-step-title">准备</span>
                 </li>
                 <li class="ota-step" data-step="data">
                   <span class="ota-step-dot" aria-hidden="true"><span>2</span></span>
-                  <span class="ota-step-title">传输分片</span>
-                  <span class="ota-step-sub">256 B 写入</span>
+                  <span class="ota-step-title">传输</span>
                 </li>
                 <li class="ota-step" data-step="commit">
                   <span class="ota-step-dot" aria-hidden="true"><span>3</span></span>
-                  <span class="ota-step-title">校验提交</span>
-                  <span class="ota-step-sub">IEEE CRC32</span>
+                  <span class="ota-step-title">提交</span>
                 </li>
                 <li class="ota-step" data-step="done">
                   <span class="ota-step-dot" aria-hidden="true"><span>4</span></span>
-                  <span class="ota-step-title">重启刷写</span>
-                  <span class="ota-step-sub">Bootloader</span>
+                  <span class="ota-step-title">完成</span>
                 </li>
               </ol>
 
@@ -552,7 +542,7 @@
                 <div class="ota-run-top">
                   <div class="ota-status-wrap" role="status" aria-live="polite">
                     <span class="ota-status-dot" aria-hidden="true"></span>
-                    <span id="ota-hint">请先选择 .bin 固件文件</span>
+                    <span id="ota-hint">请选择 .bin 固件文件</span>
                   </div>
                   <div class="ota-run-right">
                     <span class="ota-prog-stats" id="ota-progress-text">0% · 等待开始</span>
@@ -572,7 +562,7 @@
                 </div>
               </div>
               <div class="log-view ota-log" id="ota-log" role="log" aria-live="off">
-                <div class="ota-log-empty">等待选择 .bin 固件文件。</div>
+                <div class="ota-log-empty">暂无日志</div>
               </div>
             </article>
           </div>
@@ -613,11 +603,10 @@
               </div>
             </article>
 
-            <article class="surface upd-settings-card" aria-label="更新与镜像源设置">
+            <article class="surface upd-settings-card" aria-label="更新设置">
               <div class="card-head">
                 <div>
-                  <h3 class="card-title">更新与镜像源设置</h3>
-                  <p class="card-sub">同时作用于上位机应用更新与云端设备固件检测</p>
+                  <h3 class="card-title">更新设置</h3>
                 </div>
                 <span class="dirty-tag" id="upd-dirty-flag" hidden>未保存修改</span>
               </div>
@@ -625,10 +614,10 @@
               <form id="form-update-settings" class="upd-form">
                 <label class="check-row">
                   <input type="checkbox" id="upd-auto-check" checked />
-                  <span><strong>自动检查更新</strong><small>启动时与连接功率计后在后台静默检查新版本</small></span>
+                  <span><strong>自动检查更新</strong></span>
                 </label>
                 <label class="upd-field">
-                  <span class="form-label">自定义更新源 Base URL<small>留空默认直连 GitHub Releases；如需国内镜像，请填入与 <code>releases/latest/download</code> 结构一致的 HTTPS 目录地址</small></span>
+                  <span class="form-label">自定义更新源 Base URL<small>留空默认使用 GitHub Releases</small></span>
                   <input type="url" id="upd-base-url" class="ctrl mono" placeholder="https://mirror.example.com/.../releases/latest/download" />
                 </label>
                 <div class="upd-form-footer">
@@ -641,14 +630,14 @@
               </form>
             </article>
 
-            <article class="surface ver-summary-card" aria-label="版本概览">
+            <article class="surface ver-summary-card" aria-label="版本信息">
               <div class="card-head">
-                <h3 class="card-title">版本与环境概览</h3>
+                <h3 class="card-title">版本信息</h3>
               </div>
               <div class="kpi-row">
                 <div class="kpi-cell"><span>上位机版本</span><strong id="ov-app-ver">--</strong></div>
                 <div class="kpi-cell"><span>已连接固件</span><strong id="ov-fw-ver">--</strong></div>
-                <div class="kpi-cell"><span>Bootloader</span><strong id="ov-bl-ver">--</strong></div>
+                <div class="kpi-cell"><span>引导程序</span><strong id="ov-bl-ver">--</strong></div>
                 <div class="kpi-cell"><span>运行平台</span><strong id="ov-platform">--</strong></div>
               </div>
             </article>
@@ -659,9 +648,9 @@
         <section id="view-console" role="tabpanel" aria-labelledby="tab-console" class="panel panel-console" hidden>
           <article class="surface console-card">
             <div class="card-head">
-              <h2 class="card-title">USB CDC 协议监视器</h2>
+              <h2 class="card-title">协议调试</h2>
               <div class="btn-row">
-                <label class="check-inline"><input type="checkbox" id="chk-hide-stream" checked />隐藏 0x82 实时流</label>
+                <label class="check-inline"><input type="checkbox" id="chk-hide-stream" checked />隐藏实时流</label>
                 <button type="button" class="ctrl ctrl-sm" id="btn-console-clear">清空日志</button>
               </div>
             </div>
@@ -683,7 +672,7 @@
 
           <article class="surface keyref-card">
             <details class="keyref-details" open>
-              <summary>实体按键映射 · KEY1 = PB0 / KEY2 = PB1</summary>
+              <summary>实体按键说明</summary>
               <div class="table-wrap keyref-wrap">
                 <table class="data-table keyref-table">
                   <thead>
@@ -700,7 +689,7 @@
                     <tr><td><kbd>MAIN</kbd></td><td>切到 STATS</td><td>冻结 / 恢复 (HLD)</td><td>底部切换: 电量 / 峰值 / 负载</td><td>清零 Ah/Wh 与峰值</td><td>旋转 180° 并保存</td></tr>
                     <tr><td><kbd>STATS</kbd></td><td>切到 WAVE</td><td>冻结 / 恢复 (HLD)</td><td>冻结 / 恢复 (HLD)</td><td>清零 Ah/Wh 与峰值</td><td>旋转 180° 并保存</td></tr>
                     <tr><td><kbd>WAVE</kbd></td><td>切到 SET</td><td>冻结 / 恢复 (HLD)</td><td>切换通道: P / I / U / T</td><td>切换时基: 12s / 120s</td><td>旋转 180° 并保存</td></tr>
-                    <tr><td><kbd>SET</kbd></td><td>光标下移</td><td>保存并返回 MAIN</td><td>调节选项 / 触发清零</td><td>写入 W25Q80</td><td>旋转 180° 并保存</td></tr>
+                    <tr><td><kbd>SET</kbd></td><td>光标下移</td><td>保存并返回 MAIN</td><td>调节选项 / 触发清零</td><td>保存配置</td><td>旋转 180° 并保存</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -713,8 +702,8 @@
 
   <!-- Clear Flash Confirm Dialog -->
   <dialog id="dialog-clear-flash" class="modal-dialog" closedby="any" aria-labelledby="dlg-clear-title">
-    <h1 id="dlg-clear-title" class="dlg-title">清空 W25Q80 历史记录</h1>
-    <p class="dlg-desc">将擦除全部 238 个日志扇区（约 10~30 秒），操作不可撤销。是否继续？</p>
+    <h1 id="dlg-clear-title" class="dlg-title">清空历史记录</h1>
+    <p class="dlg-desc">约需 10~30 秒，清空后无法恢复，是否继续？</p>
     <form method="dialog" class="dlg-actions">
       <button type="submit" value="cancel" class="ctrl" autofocus>取消</button>
       <button type="submit" value="confirm" class="ctrl ctrl-danger">确认清空</button>
