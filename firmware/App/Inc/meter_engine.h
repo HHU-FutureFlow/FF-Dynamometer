@@ -1,3 +1,7 @@
+/**
+ * @file meter_engine.h
+ * @brief Fixed-point measurement, energy integration, statistics, and hysteresis alerts.
+ */
 #ifndef METER_ENGINE_H
 #define METER_ENGINE_H
 

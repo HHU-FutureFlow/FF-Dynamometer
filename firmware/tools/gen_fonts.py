@@ -102,6 +102,10 @@ def main() -> None:
 
     with open(h_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(
+            "/**\n"
+            " * @file ui_fonts.h\n"
+            " * @brief Auto-generated baseline-aligned 1bpp bitmap font tables.\n"
+            " */\n"
             "#ifndef UI_FONTS_H\n"
             "#define UI_FONTS_H\n\n"
             "#include <stdint.h>\n\n"

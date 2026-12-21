@@ -1,3 +1,7 @@
+/**
+ * @file st7789.h
+ * @brief ST7789V 320x172 RGB565 LCD driver (bit-bang SPI + TIM2 PWM backlight).
+ */
 #ifndef ST7789_H
 #define ST7789_H
 

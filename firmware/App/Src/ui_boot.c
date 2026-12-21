@@ -1,6 +1,7 @@
 #include "ui_boot_logos.h"
 #include "st7789.h"
 #include "stm32f1xx_hal.h"
+#include <stdbool.h>
 #include <stddef.h>
 
 #define BOOT_FF_BLUE      0x045CU /* #008AE0 brand blue */

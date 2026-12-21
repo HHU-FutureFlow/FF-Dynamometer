@@ -1,3 +1,7 @@
+/**
+ * @file w25q80.h
+ * @brief Winbond W25Q80 1 MB SPI NOR Flash driver (SPI2).
+ */
 #ifndef W25Q80_H
 #define W25Q80_H
 

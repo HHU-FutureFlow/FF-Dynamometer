@@ -1,3 +1,7 @@
+/**
+ * @file fw_layout.h
+ * @brief Internal/external Flash memory map and packed ABI structs.
+ */
 #ifndef FW_LAYOUT_H
 #define FW_LAYOUT_H
 

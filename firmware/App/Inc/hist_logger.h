@@ -1,3 +1,7 @@
+/**
+ * @file hist_logger.h
+ * @brief Non-blocking W25Q80 circular history logger (0.1 s sample rate).
+ */
 #ifndef HIST_LOGGER_H
 #define HIST_LOGGER_H
 

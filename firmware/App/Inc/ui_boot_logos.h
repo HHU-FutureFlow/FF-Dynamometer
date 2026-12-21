@@ -1,7 +1,10 @@
+/**
+ * @file ui_boot_logos.h
+ * @brief RLE-compressed boot logo assets and splash animation entry point.
+ */
 #ifndef UI_BOOT_LOGOS_H
 #define UI_BOOT_LOGOS_H
 
-#include <stdbool.h>
 #include <stdint.h>
 
 #define BOOT_FF_MARK_W 144U

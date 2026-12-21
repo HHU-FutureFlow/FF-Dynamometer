@@ -1,3 +1,7 @@
+/**
+ * @file lm75bd.h
+ * @brief NXP LM75BD I2C temperature sensor driver (0x48).
+ */
 #ifndef LM75BD_H
 #define LM75BD_H
 

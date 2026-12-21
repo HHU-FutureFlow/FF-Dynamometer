@@ -1,3 +1,7 @@
+/**
+ * @file usb_proto.h
+ * @brief Binary USB CDC framing protocol (0xAA 0x55 sync, CRC-16/CCITT-FALSE).
+ */
 #ifndef USB_PROTO_H
 #define USB_PROTO_H
 

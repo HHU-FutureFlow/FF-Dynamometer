@@ -7,12 +7,6 @@ static SPI_HandleTypeDef *g_hspi = NULL;
 #define FLASH_CS_LOW()  (FLASH_CS_PORT->BRR = FLASH_CS_PIN)
 #define FLASH_CS_HIGH() (FLASH_CS_PORT->BSRR = FLASH_CS_PIN)
 
-static uint8_t spi_xfer(uint8_t tx) {
-  uint8_t rx = 0xFFU;
-  (void)HAL_SPI_TransmitReceive(g_hspi, &tx, &rx, 1U, 10U);
-  return rx;
-}
-
 static void send_cmd_addr(uint8_t cmd, uint32_t addr) {
   uint8_t hdr[4] = {
       cmd,
@@ -77,7 +71,6 @@ static int hw_page_prog(uint32_t addr, const uint8_t *buf, size_t len) {
   HAL_StatusTypeDef st = HAL_SPI_Transmit(g_hspi, (uint8_t *)buf, (uint16_t)len, 50U);
   FLASH_CS_HIGH();
   wait_ready();
-  (void)spi_xfer;
   return (st == HAL_OK) ? 0 : -1;
 }
 

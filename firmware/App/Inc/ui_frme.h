@@ -1,3 +1,7 @@
+/**
+ * @file ui_frme.h
+ * @brief Multi-page ST7789V (320x172) instrument UI formatter and renderer.
+ */
 #ifndef UI_FRME_H
 #define UI_FRME_H
 
@@ -88,8 +92,6 @@ void ui_frme_wave_clear(void);
 void ui_frme_wave_set_half_step(uint8_t half_step);
 void ui_frme_render_state(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
                           const UiState_t *st, bool usb_connected);
-void ui_frme_render(const MeterSnapshot_t *snap, int16_t otp_01c,
-                    bool usb_connected, bool log_active);
 #endif
 
 #endif /* UI_FRME_H */

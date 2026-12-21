@@ -1,3 +1,7 @@
+/**
+ * @file fw_crc.h
+ * @brief IEEE 802.3 CRC-32 and CRC-16/CCITT-FALSE helpers.
+ */
 #ifndef FW_CRC_H
 #define FW_CRC_H
 

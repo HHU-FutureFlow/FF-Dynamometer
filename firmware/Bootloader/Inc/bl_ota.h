@@ -1,3 +1,7 @@
+/**
+ * @file bl_ota.h
+ * @brief Power-fail-safe W25Q80 OTA verification and internal Flash updater.
+ */
 #ifndef BL_OTA_H
 #define BL_OTA_H
 

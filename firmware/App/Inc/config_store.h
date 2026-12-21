@@ -1,3 +1,7 @@
+/**
+ * @file config_store.h
+ * @brief Dual-sector A/B ping-pong device configuration storage (CRC32).
+ */
 #ifndef CONFIG_STORE_H
 #define CONFIG_STORE_H
 

@@ -1,3 +1,7 @@
+/**
+ * @file ina226.h
+ * @brief TI INA226 I2C voltage/current monitor driver (0x40).
+ */
 #ifndef INA226_H
 #define INA226_H
 

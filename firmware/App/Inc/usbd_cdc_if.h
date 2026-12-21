@@ -1,3 +1,7 @@
+/**
+ * @file usbd_cdc_if.h
+ * @brief STM32 USB Full-Speed CDC interface glue for usb_proto.
+ */
 #ifndef __USBD_CDC_IF_H
 #define __USBD_CDC_IF_H
 

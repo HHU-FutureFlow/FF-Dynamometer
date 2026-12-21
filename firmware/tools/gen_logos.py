@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Generate compact anti-aliased RLE boot logo assets for ST7789V (320x172).
 
-Sources:
-  - D:\\D-Project\\PoboCon\\FUTURE FLOW\\PNG\\02.png  (white-on-transparent)
-  - C:\\Users\\imagi\\Pictures\\个人\\logo\\4.0-Tec\\无底黑字.png (black-on-transparent)
-
 Encodings:
   - 2bpp RLE (`ff_mark`, `ff_word`): byte = [lvl:2][count-1:6], lvl in 0..3, count 1..64.
   - Tagged 2bpp RLE (`tf_logo`):     byte = [tag:1][lvl:2][count-1:5],
@@ -16,9 +12,6 @@ from collections import deque
 import numpy as np
 from PIL import Image
 
-
-DEFAULT_FF_PNG = r"D:\D-Project\PoboCon\FUTURE FLOW\PNG\02.png"
-DEFAULT_TF_PNG = r"C:\Users\imagi\Pictures\个人\logo\4.0-Tec\无底黑字.png"
 
 # Target display dimensions (320x172 ST7789V)
 FF_W, FF_MARK_H, FF_WORD_H = 144, 70, 16
@@ -138,10 +131,10 @@ def fmt_c_array(name: str, data: bytes) -> str:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--ff", default=DEFAULT_FF_PNG)
-    ap.add_argument("--tf", default=DEFAULT_TF_PNG)
-    ap.add_argument("--preview-dir", default="")
+    ap = argparse.ArgumentParser(description="Generate RLE boot logo C sources.")
+    ap.add_argument("--ff", required=True, help="Path to FutureFlow logo PNG (white-on-transparent)")
+    ap.add_argument("--tf", required=True, help="Path to secondary logo PNG (black-on-transparent)")
+    ap.add_argument("--preview-dir", default="", help="Optional output directory for preview PNG")
     args = ap.parse_args()
 
     # --- FUTURE FLOW ---
@@ -198,9 +191,12 @@ def main() -> None:
 
     with open(h_path, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(
+            "/**\n"
+            " * @file ui_boot_logos.h\n"
+            " * @brief RLE-compressed boot logo assets and splash animation entry point.\n"
+            " */\n"
             "#ifndef UI_BOOT_LOGOS_H\n"
             "#define UI_BOOT_LOGOS_H\n\n"
-            "#include <stdbool.h>\n"
             "#include <stdint.h>\n\n"
             f"#define BOOT_FF_MARK_W {FF_W}U\n"
             f"#define BOOT_FF_MARK_H {FF_MARK_H}U\n"

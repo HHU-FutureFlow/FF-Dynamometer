@@ -1,3 +1,7 @@
+/**
+ * @file ui_fonts.h
+ * @brief Auto-generated baseline-aligned 1bpp bitmap font tables.
+ */
 #ifndef UI_FONTS_H
 #define UI_FONTS_H
 

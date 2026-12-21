@@ -171,7 +171,7 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     fmt_power_mw(abs_p, out->p_str);
   }
 
-  /* VP XX% (no misleading '>' or leading zero) */
+  /* Voltage percentage label (0..100%) */
   uint8_t vp = (snap->vp_pct > 100U) ? 100U : snap->vp_pct;
   (void)snprintf(out->vp_str, sizeof(out->vp_str), "VP %u%%", (unsigned)vp);
 
@@ -198,7 +198,7 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     out->state_color = COLOR_GREEN;
   }
 
-  /* Tile 1: Direction arrow (always shows idle dashes instead of blank box) */
+  /* Tile 1: Current direction arrow */
   if (snap->dir == METER_DIR_FWD) {
     out->tile1 = ">>>";
     out->tile1_color = COLOR_GREEN;
@@ -210,7 +210,7 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     out->tile1_color = COLOR_MUTED_GRAY;
   }
 
-  /* Tile 2: Dedicated USB link status (never obscured by OC/OV/OT alarms) */
+  /* Tile 2: USB link status */
   if (usb_connected) {
     out->tile2 = "USB";
     out->tile2_color = COLOR_CYAN;
@@ -219,7 +219,7 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     out->tile2_color = COLOR_TILE_FILL;
   }
 
-  /* Tile 3: Dedicated logger status (never obscured by OC/OV/OT alarms) */
+  /* Tile 3: Logger status */
   if (log_active) {
     out->tile3 = "REC";
     out->tile3_color = COLOR_GREEN;
@@ -706,7 +706,7 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   UiRenderModel_t cur;
   ui_format_model(snap, cfg->otp_01c, usb_connected, log_active, &cur);
 
-  /* Dedicated logger tile stays visible even during OC/OV/OT alarms */
+  /* Logger fault/pause override on tile 3 */
   if (!st->flash_ok) {
     cur.tile3 = "NOFL";
     cur.tile3_color = COLOR_RED;
@@ -748,7 +748,7 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     draw_tile_text(83U, cur.tile3, cur.tile3_color);
   }
 
-  /* VP progress bar (4px tall for better readability) */
+  /* VP progress bar */
   if (snap->vp_pct != g_prev_vp) {
     uint16_t bar_col = (snap->vp_pct >= 80U) ? COLOR_GREEN :
                        (snap->vp_pct >= 30U) ? COLOR_CYAN : COLOR_ORANGE;
@@ -793,7 +793,7 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     memcpy(g_prev_mid, mid, sizeof(mid));
   }
 
-  /* Temperature in FONT_VAL with unified warning color on digits + °C */
+  /* Temperature readout */
   if (!g_has_prev || strcmp(cur.temp_str, g_prev.temp_str) != 0 || cur.temp_color != g_prev.temp_color) {
     char t_disp[10];
     (void)snprintf(t_disp, sizeof(t_disp), "%s%cC", cur.temp_str, UI_CH_DEG);
@@ -1284,7 +1284,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
     return;
   }
 
-  /* Show transient toasts in the header slot instead of corrupting RESET DATA */
+  /* Display transient toast in the header slot */
   if (toast_on) {
     draw_med_field(74U, 7U, 96U, st->toast_text, st->toast_color, COLOR_BLACK);
   } else {
@@ -1360,21 +1360,6 @@ void ui_frme_render_state(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg
     case UI_PAGE_SET:   render_set_page(cfg, st, usb_connected); break;
     default:            render_main_page(snap, cfg, st, usb_connected); break;
   }
-}
-
-void ui_frme_render(const MeterSnapshot_t *snap, int16_t otp_01c,
-                    bool usb_connected, bool log_active) {
-  DeviceConfig_t tmp_cfg;
-  memset(&tmp_cfg, 0, sizeof(tmp_cfg));
-  tmp_cfg.otp_01c = otp_01c;
-  tmp_cfg.backlight_pct = 100U;
-  UiState_t st = {
-      .page = UI_PAGE_MAIN,
-      .main_sub = UI_MAIN_SUB_ENERGY,
-      .flash_ok = log_active,
-      .log_paused = false,
-  };
-  ui_frme_render_state(snap, &tmp_cfg, &st, usb_connected);
 }
 
 #endif /* UI_HOST_TEST */

@@ -1,3 +1,7 @@
+/**
+ * @file key_input.h
+ * @brief Dual-key debounce, short/long press, and combo state machine.
+ */
 #ifndef KEY_INPUT_H
 #define KEY_INPUT_H
 

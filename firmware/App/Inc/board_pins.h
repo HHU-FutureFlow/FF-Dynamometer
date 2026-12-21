@@ -1,3 +1,7 @@
+/**
+ * @file board_pins.h
+ * @brief STM32F103C8T6 hardware pin mapping for FF-Dynamometer.
+ */
 #ifndef BOARD_PINS_H
 #define BOARD_PINS_H
 
@@ -17,7 +21,7 @@
 #define LCD_SCL_PORT     GPIOA
 #define LCD_SCL_PIN      GPIO_PIN_7   /* Bit-bang SCK */
 
-/* Buttons (PB0, PB1 - active-LOW, unused for now) */
+/* Buttons (PB0, PB1 - active-LOW with external 10k + internal pull-up) */
 #define KEY1_PORT        GPIOB
 #define KEY1_PIN         GPIO_PIN_0
 #define KEY2_PORT        GPIOB
