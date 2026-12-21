@@ -93,6 +93,9 @@ void ui_frme_wave_clear(void);
 void ui_frme_wave_set_half_step(uint8_t half_step);
 void ui_frme_render_state(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
                           const UiState_t *st, bool usb_connected);
+bool ui_frme_anim_active(void);
+void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
+                       const UiState_t *st, bool usb_connected);
 #endif
 
 #endif /* UI_FRME_H */

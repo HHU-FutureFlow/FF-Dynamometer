@@ -273,6 +273,7 @@ int main(void) {
   usb_cdc_device_init(&g_usb_proto);
 
   uint32_t t10 = HAL_GetTick();
+  uint32_t t_anim = t10;
   uint32_t t100 = t10;
   uint32_t t500 = t10;
   bool     wave_mid_rendered = false;
@@ -290,12 +291,21 @@ int main(void) {
         handle_key_event(evt);
         ui_frme_render_state(g_ui.hold_active ? &g_disp_snap : &g_snap,
                              &g_cfg, &g_ui, usb_cdc_is_configured());
+        t_anim = now;
       }
 
       int16_t shunt_raw = 0;
       uint16_t bus_raw = 0;
       bool ina_ok = (ina226_read_raw(&hi2c1, &shunt_raw, &bus_raw) == 0);
       meter_step_10ms(&g_meter, shunt_raw, bus_raw, ina_ok, last_temp, lm75_ok, dt);
+    }
+
+    if ((now - t_anim) >= 33U) {
+      t_anim = now;
+      if (ui_frme_anim_active()) {
+        ui_frme_anim_tick(g_ui.hold_active ? &g_disp_snap : &g_snap,
+                          &g_cfg, &g_ui, usb_cdc_is_configured());
+      }
     }
 
     if ((now - t500) >= 500U) {
