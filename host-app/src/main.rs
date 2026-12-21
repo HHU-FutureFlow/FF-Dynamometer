@@ -149,8 +149,8 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_GETMINMAXINFO => {
             let mm = unsafe { &mut *(lp.0 as *mut MINMAXINFO) };
             let s = dpi_scale(hwnd);
-            mm.ptMinTrackSize.x = (1040.0 * s) as i32;
-            mm.ptMinTrackSize.y = (680.0 * s) as i32;
+            mm.ptMinTrackSize.x = (1120.0 * s) as i32;
+            mm.ptMinTrackSize.y = (700.0 * s) as i32;
             LRESULT(0)
         }
         WM_SIZE => {
@@ -433,8 +433,8 @@ fn main() {
         RegisterClassW(&wc);
 
         let sys_dpi = windows::Win32::UI::HiDpi::GetDpiForSystem().max(96) as f32;
-        let win_w = (1360.0 * sys_dpi / 96.0).round() as i32;
-        let win_h = (820.0 * sys_dpi / 96.0).round() as i32;
+        let win_w = (1400.0 * sys_dpi / 96.0).round() as i32;
+        let win_h = (860.0 * sys_dpi / 96.0).round() as i32;
         let hwnd = CreateWindowExW(
             Default::default(),
             w!("FFPowerMeterNativeWnd"),

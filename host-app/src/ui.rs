@@ -13,7 +13,7 @@ mod flags {
 }
 
 const TITLE_H: f32 = 44.0;
-const SIDEBAR_W: f32 = 188.0;
+const SIDEBAR_W: f32 = 220.0;
 
 pub fn render(app: &mut App, g: &mut Gfx) {
     let t = if app.dark { Theme::dark() } else { Theme::light() };
@@ -98,7 +98,7 @@ fn draw_main_scene(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
     let slide_y = (1.0 - enter) * 16.0 * app.view_dir;
     g.push_clip(ws);
     g.set_translate(0.0, slide_y);
-    let inner = ws.inset(14.0);
+    let inner = ws.inset(16.0);
     match app.view {
         ViewId::Live => draw_live(app, g, t, inner),
         ViewId::Logs => draw_logs(app, g, t, inner),
@@ -228,10 +228,10 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
         Rgba::hex(0x1D4ED8, 1.0),
     );
     g.draw_icon(Icon::Bolt, glyph.x + 12.0, glyph.y + 12.0, 14.0, Rgba::hex(0xFFFFFF, 1.0), 1.8);
-    g.text("FF-PowerMeter", Rect::new(46.0, 0.0, 134.0, TITLE_H), 12.5, 3, false, 0, t.text);
+    g.text("FF-PowerMeter", Rect::new(46.0, 0.0, 160.0, TITLE_H), 12.5, 3, false, 0, t.text);
 
     // Prominent floating center connection pill
-    let pill_w = 408.0_f32.min((w - 410.0).max(260.0));
+    let pill_w = 408.0_f32.min((w - 456.0).max(260.0));
     let pill = Rect::new((w - pill_w) * 0.5, 6.0, pill_w, 32.0);
     if !app.connected {
         g.fill_round(pill.inset(-2.0), 18.0, t.accent.with_a(0.11));
@@ -317,7 +317,7 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     push_hit(app, conn_r, Action::ToggleConnect, 102);
 
     // Right status chip (clickable to reopen connect modal)
-    let chip_r = Rect::new(w - 208.0, 11.0, 66.0, 22.0);
+    let chip_r = Rect::new(w - 222.0, 11.0, 78.0, 22.0);
     let chip_hov = app.hover_key == 103;
     g.fill_round(chip_r, 11.0, if app.connected { t.ok_bg } else if chip_hov { t.accent_soft } else { t.bg_surface_2 });
     g.stroke_round(chip_r.inset(0.5), 11.0, if app.connected { t.ok.with_a(0.35) } else if chip_hov { t.accent.with_a(0.45) } else { t.border }, 1.0);
@@ -356,28 +356,30 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
     g.draw_line(SIDEBAR_W - 0.5, TITLE_H, SIDEBAR_W - 0.5, h, t.border, 1.0);
 
     // Spring-animated active pill
-    let nav_top = TITLE_H + 12.0;
-    let ind_y = nav_top + app.nav_spring.value * 40.0;
-    let ind_r = Rect::new(10.0, ind_y, SIDEBAR_W - 20.0, 36.0);
+    let nav_top = TITLE_H + 14.0;
+    let nav_h = 38.0;
+    let nav_pitch = 42.0;
+    let ind_y = nav_top + app.nav_spring.value * nav_pitch;
+    let ind_r = Rect::new(12.0, ind_y, SIDEBAR_W - 24.0, nav_h);
     g.fill_round(ind_r, 9.0, t.accent_soft);
     g.stroke_round(ind_r.inset(0.5), 9.0, t.accent.with_a(0.24), 1.0);
-    g.fill_round(Rect::new(10.0, ind_y + 9.0, 3.0, 18.0), 1.5, t.accent);
+    g.fill_round(Rect::new(12.0, ind_y + 10.0, 3.0, nav_h - 20.0), 1.5, t.accent);
 
     let icons = [Icon::Activity, Icon::History, Icon::Sliders, Icon::Upload, Icon::Terminal];
     let has_upd = app.host_check.as_ref().is_some_and(|c| !c.up_to_date)
         || app.fw_check.as_ref().is_some_and(|c| c.update_available);
     for (idx, vid) in ViewId::ALL.iter().enumerate() {
-        let r = Rect::new(10.0, nav_top + idx as f32 * 40.0, SIDEBAR_W - 20.0, 36.0);
+        let r = Rect::new(12.0, nav_top + idx as f32 * nav_pitch, SIDEBAR_W - 24.0, nav_h);
         let active = app.view == *vid;
         let hov = app.hover_key == 20 + idx as u32;
         if hov && !active {
             g.fill_round(r, 9.0, t.bg_hover.with_a(0.55));
         }
         let col = if active { t.accent } else if hov { t.text } else { t.text_muted };
-        g.draw_icon(icons[idx], r.x + 19.0, r.y + 18.0, 14.5, col, 1.6);
+        g.draw_icon(icons[idx], r.x + 20.0, r.y + nav_h * 0.5, 15.0, col, 1.6);
         g.text(
             vid.label(),
-            Rect::new(r.x + 36.0, r.y, r.w - 48.0, r.h),
+            Rect::new(r.x + 38.0, r.y, r.w - 52.0, r.h),
             12.5,
             if active { 2 } else { 1 },
             false,
@@ -385,17 +387,21 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
             col,
         );
         if *vid == ViewId::Ota && has_upd {
-            g.fill_circle(r.x + r.w - 12.0, r.y + 18.0, 3.6, t.accent);
+            g.fill_circle(r.x + r.w - 13.0, r.y + nav_h * 0.5, 3.8, t.accent);
         }
         push_hit(app, r, Action::Nav(*vid), 20 + idx as u32);
     }
 
-    // Bottom device card
-    let theme_r = Rect::new(10.0, h - 42.0, SIDEBAR_W - 20.0, 32.0);
-    let ver_r = Rect::new(10.0, h - 80.0, SIDEBAR_W - 20.0, 31.0);
-    let dc_r = Rect::new(10.0, h - 180.0, SIDEBAR_W - 20.0, 92.0);
-    g.fill_round(dc_r, 9.0, t.bg_surface);
-    g.stroke_round(dc_r.inset(0.5), 9.0, t.border, 1.0);
+    // Bottom section divider & device status card
+    let theme_r = Rect::new(12.0, h - 46.0, SIDEBAR_W - 24.0, 34.0);
+    let ver_r = Rect::new(12.0, h - 86.0, SIDEBAR_W - 24.0, 32.0);
+    let dc_r = Rect::new(12.0, h - 210.0, SIDEBAR_W - 24.0, 114.0);
+    g.draw_line(16.0, dc_r.y - 12.0, SIDEBAR_W - 16.0, dc_r.y - 12.0, t.border, 1.0);
+    g.fill_round(dc_r, 10.0, t.bg_surface);
+    g.stroke_round(dc_r.inset(0.5), 10.0, t.border, 1.0);
+    g.text("设备状态", Rect::new(dc_r.x + 12.0, dc_r.y + 7.0, 90.0, 18.0), 10.5, 2, false, 0, t.text_muted);
+    g.fill_circle(dc_r.x + dc_r.w - 14.0, dc_r.y + 16.0, 3.2, if app.connected { t.ok } else { t.text_dim.with_a(0.6) });
+    g.draw_line(dc_r.x + 12.0, dc_r.y + 29.0, dc_r.x + dc_r.w - 12.0, dc_r.y + 29.0, t.border.with_a(0.65), 1.0);
     let info = app.device_info.as_ref();
     let rows = [
         ("固件", info.map(|i| i.fw_version.clone()).unwrap_or_else(|| "--".into())),
@@ -404,25 +410,33 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
         ("日志", info.map(|i| i.log_count.to_string()).unwrap_or_else(|| "--".into())),
     ];
     for (i, (k, v)) in rows.iter().enumerate() {
-        let yy = dc_r.y + 8.0 + i as f32 * 19.0;
-        g.text(k, Rect::new(dc_r.x + 10.0, yy, 50.0, 18.0), 11.0, 0, false, 0, t.text_dim);
-        g.text(v, Rect::new(dc_r.x + 60.0, yy, dc_r.w - 70.0, 18.0), 11.0, 2, true, 2, t.text);
+        let yy = dc_r.y + 34.0 + i as f32 * 18.5;
+        g.text(k, Rect::new(dc_r.x + 12.0, yy, 50.0, 18.0), 11.0, 0, false, 0, t.text_dim);
+        g.text(v, Rect::new(dc_r.x + 62.0, yy, dc_r.w - 74.0, 18.0), 11.0, 2, true, 2, t.text);
     }
 
     // Version chip
     let v_hov = app.hover_key == 30;
     g.fill_round(ver_r, 8.0, if v_hov { t.bg_hover } else { t.bg_surface });
-    g.stroke_round(ver_r.inset(0.5), 8.0, t.border, 1.0);
+    g.stroke_round(ver_r.inset(0.5), 8.0, if has_upd { t.accent.with_a(0.4) } else { t.border }, 1.0);
     g.text(
         &format!("v{}", updater::SHELL_VERSION),
-        Rect::new(ver_r.x + 10.0, ver_r.y, 90.0, ver_r.h),
+        Rect::new(ver_r.x + 12.0, ver_r.y, 76.0, ver_r.h),
         11.0,
         2,
         true,
         0,
         t.text_muted,
     );
-    g.text("检查更新", Rect::new(ver_r.x + 80.0, ver_r.y, ver_r.w - 90.0, ver_r.h), 10.5, 0, false, 2, t.text_dim);
+    g.text(
+        if has_upd { "有新版本" } else { "检查更新" },
+        Rect::new(ver_r.x + 92.0, ver_r.y, ver_r.w - 104.0, ver_r.h),
+        10.5,
+        if has_upd { 2 } else { 0 },
+        false,
+        2,
+        if has_upd { t.accent } else { t.text_dim },
+    );
     push_hit(app, ver_r, Action::Nav(ViewId::Ota), 30);
 
     // Theme button
@@ -431,13 +445,13 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
     g.fill_round(theme_r, 8.0, tbg);
     g.stroke_round(theme_r.inset(0.5), 8.0, t.border, 1.0);
     if t.dark {
-        g.draw_icon(Icon::Sun, theme_r.x + 18.0, theme_r.y + 16.0, 13.0, t.text_muted, 1.5);
+        g.draw_icon(Icon::Sun, theme_r.x + 20.0, theme_r.y + 17.0, 13.5, t.text_muted, 1.5);
     } else {
-        g.draw_moon_with_bg(theme_r.x + 18.0, theme_r.y + 16.0, 13.0, t.text_muted, tbg);
+        g.draw_moon_with_bg(theme_r.x + 20.0, theme_r.y + 17.0, 13.5, t.text_muted, tbg);
     }
     g.text(
         if t.dark { "浅色模式" } else { "深色模式" },
-        Rect::new(theme_r.x + 32.0, theme_r.y, theme_r.w - 40.0, theme_r.h),
+        Rect::new(theme_r.x + 36.0, theme_r.y, theme_r.w - 48.0, theme_r.h),
         11.5,
         1,
         false,
@@ -448,9 +462,9 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
 }
 
 fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
-    let gap = 10.0;
-    let lcd_w = 276.0_f32.min(area.w * 0.28);
-    let hero_h = 148.0;
+    let gap = 12.0;
+    let lcd_w = 280.0_f32.min(area.w * 0.27).max(236.0);
+    let hero_h = 152.0;
     let meter_area_w = area.w - lcd_w - gap;
     let card_w = (meter_area_w - gap * 2.0) / 3.0;
 
@@ -547,16 +561,23 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             (_, Some(x)) => format!("{x:.3}"),
             _ => "--".into(),
         };
+        let val_size = if card_w < 206.0 {
+            24.0
+        } else if card_w < 242.0 {
+            28.0
+        } else {
+            34.0
+        };
         g.text(
             &v_str,
-            Rect::new(cr.x + 15.0, cr.y + 42.0, cr.w - 56.0, 48.0),
-            34.0,
+            Rect::new(cr.x + 16.0, cr.y + 44.0, cr.w - 58.0, 48.0),
+            val_size,
             3,
             true,
             0,
             if val.is_some() { t.text } else { t.text_dim.with_a(0.42) },
         );
-        g.text(unit, Rect::new(cr.x + cr.w - 42.0, cr.y + 60.0, 28.0, 24.0), 14.0, 2, true, 2, t.text_dim);
+        g.text(unit, Rect::new(cr.x + cr.w - 42.0, cr.y + 62.0, 26.0, 24.0), 13.5, 2, true, 2, t.text_dim);
 
         if idx == 0 {
             // Voltage percentage bar
@@ -655,34 +676,27 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     .iter()
     .enumerate()
     {
-        let kr = Rect::new(lr.x + 12.0 + k as f32 * (kw + 6.0), lr.y + 118.0, kw, 20.0);
+        let kr = Rect::new(lr.x + 12.0 + k as f32 * (kw + 6.0), lr.y + hero_h - 30.0, kw, 20.0);
         g.fill_round(kr, 5.0, if *down { t.accent_soft } else { t.bg_surface_2 });
         g.stroke_round(kr.inset(0.5), 5.0, if *down { t.accent } else { t.border }, 1.0);
         g.text(lbl, kr, 10.0, 1, false, 1, if *down { t.accent } else { t.text_dim });
     }
 
-    // Secondary telemetry strip
-    let strip = Rect::new(area.x, area.y + hero_h + gap, area.w, 36.0);
-    g.draw_card(strip, 9.0, t);
+    // Secondary telemetry strip (responsive stacked stats, zero overlap with flags)
+    let strip = Rect::new(area.x, area.y + hero_h + gap, area.w, 46.0);
+    g.draw_card(strip, 10.0, t);
     let r_load = live
         .filter(|s| s.current_a.abs() > 0.05)
         .map(|s| format!("{:.2} Ω", s.voltage_v / s.current_a.abs()))
         .unwrap_or_else(|| "--".into());
     let items = [
-        ("Ah", live.map(|s| format!("{:.3}", s.ah)).unwrap_or_else(|| "--".into())),
-        ("Wh", live.map(|s| format!("{:.3}", s.wh)).unwrap_or_else(|| "--".into())),
+        ("容量 (Ah)", live.map(|s| format!("{:.3}", s.ah)).unwrap_or_else(|| "--".into())),
+        ("电能 (Wh)", live.map(|s| format!("{:.3}", s.wh)).unwrap_or_else(|| "--".into())),
         ("温度", live.map(|s| format!("{:.1}°C", s.temp_c)).unwrap_or_else(|| "--".into())),
-        ("负载", r_load),
-        ("运行", live.map(|s| fmt_duration(s.uptime_s as f32)).unwrap_or_else(|| "--:--:--".into())),
-        ("序号", live.map(|s| format!("#{}", s.log_seq)).unwrap_or_else(|| "--".into())),
+        ("等效负载", r_load),
+        ("运行时间", live.map(|s| fmt_duration(s.uptime_s as f32)).unwrap_or_else(|| "--:--:--".into())),
+        ("记录序号", live.map(|s| format!("#{}", s.log_seq)).unwrap_or_else(|| "--".into())),
     ];
-    let mut sx = strip.x + 14.0;
-    for (k, v) in items {
-        g.text(k, Rect::new(sx, strip.y, 32.0, strip.h), 11.0, 0, false, 0, t.text_dim);
-        g.text(&v, Rect::new(sx + 32.0, strip.y, 70.0, strip.h), 11.5, 2, true, 0, t.text);
-        sx += 108.0;
-    }
-    // Flags LEDs right-aligned
     let flag_defs = [
         ("OV", fl & flags::OV != 0, t.warn, t.warn_bg),
         ("OC", fl & flags::OC != 0, t.warn, t.warn_bg),
@@ -691,13 +705,27 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("HLD", fl & flags::DISPLAY_HOLD != 0, t.accent, t.accent_soft),
         ("REC", fl & flags::LOG_ACTIVE != 0, t.ok, t.ok_bg),
     ];
-    let mut fx = strip.x + strip.w - 14.0 - 6.0 * 44.0;
+    let flags_w = flag_defs.len() as f32 * 42.0 - 4.0;
+    let flags_x = strip.x + strip.w - 14.0 - flags_w;
+    let div_x = flags_x - 14.0;
+    let items_w = (div_x - (strip.x + 14.0) - 10.0).max(200.0);
+    let col_w = items_w / items.len() as f32;
+    for (idx, (k, v)) in items.iter().enumerate() {
+        let sx = strip.x + 14.0 + idx as f32 * col_w;
+        if idx > 0 {
+            g.draw_line(sx - 6.0, strip.y + 10.0, sx - 6.0, strip.y + strip.h - 10.0, t.border.with_a(0.65), 1.0);
+        }
+        g.text(k, Rect::new(sx, strip.y + 6.0, col_w - 10.0, 14.0), 9.5, 0, false, 0, t.text_dim);
+        g.text(v, Rect::new(sx, strip.y + 21.0, col_w - 10.0, 19.0), 12.0, 2, true, 0, t.text);
+    }
+    g.draw_line(div_x, strip.y + 9.0, div_x, strip.y + strip.h - 9.0, t.border_strong, 1.0);
+    let mut fx = flags_x;
     for (lbl, on, fg, bg) in flag_defs {
-        let fr = Rect::new(fx, strip.y + 8.0, 38.0, 20.0);
-        g.fill_round(fr, 5.0, if on { bg } else { t.bg_surface_2 });
-        g.stroke_round(fr.inset(0.5), 5.0, if on { fg.with_a(0.45) } else { t.border }, 1.0);
+        let fr = Rect::new(fx, strip.y + 12.0, 38.0, 22.0);
+        g.fill_round(fr, 5.5, if on { bg } else { t.bg_surface_2 });
+        g.stroke_round(fr.inset(0.5), 5.5, if on { fg.with_a(0.45) } else { t.border }, 1.0);
         g.text(lbl, fr, 9.5, 3, true, 1, if on { fg } else { t.text_dim });
-        fx += 44.0;
+        fx += 42.0;
     }
 
     // Oscilloscope card
@@ -712,38 +740,39 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let mut cx = sc.x + 12.0;
     for (ci, (lbl, col, soft)) in ch_meta.iter().enumerate() {
         let on = app.ch_on[ci];
-        let br = Rect::new(cx, tb_y, 44.0, 26.0);
+        let br = Rect::new(cx, tb_y, 40.0, 28.0);
         g.fill_round(br, 6.5, if on { *soft } else { t.bg_surface_2 });
         g.stroke_round(br.inset(0.5), 6.5, if on { col.with_a(0.5) } else { t.border }, 1.0);
-        g.fill_circle(br.x + 13.0, br.y + 13.0, 3.2, if on { *col } else { t.text_dim });
-        g.text(lbl, Rect::new(br.x + 18.0, br.y, 20.0, br.h), 11.0, 3, true, 1, if on { *col } else { t.text_dim });
+        g.fill_circle(br.x + 12.0, br.y + 14.0, 3.0, if on { *col } else { t.text_dim });
+        g.text(lbl, Rect::new(br.x + 16.0, br.y, 18.0, br.h), 11.0, 3, true, 1, if on { *col } else { t.text_dim });
         push_hit(app, br, Action::ToggleCh(ci as u8), 200 + ci as u32);
-        cx += 50.0;
+        cx += 44.0;
     }
-    cx += 8.0;
+    g.draw_line(cx + 4.0, tb_y + 5.0, cx + 4.0, tb_y + 23.0, t.border_strong, 1.0);
+    cx += 12.0;
     for (wi, win_n) in [100usize, 300, 600].iter().enumerate() {
-        let br = Rect::new(cx, tb_y, 44.0, 26.0);
+        let br = Rect::new(cx, tb_y, 42.0, 28.0);
         let active = app.chart_window == *win_n;
         draw_button(app, g, t, br, &win_n.to_string(), Action::SetWindow(*win_n), 210 + wi as u32, if active { 4 } else { 0 }, true);
-        cx += 50.0;
+        cx += 46.0;
     }
 
     // Right oscilloscope buttons
     let mut rx = sc.x + sc.w - 12.0;
     for (label, act, key, style, en, bw) in [
         ("导出 CSV", Action::ExportLiveCsv, 224u32, 0u8, !app.live_points.is_empty(), 74.0),
-        ("清空", Action::ClearLive, 223u32, 0u8, true, 50.0),
-        (if app.chart_paused { "继续" } else { "暂停" }, Action::ToggleChartPause, 222u32, 0u8, true, 50.0),
-        ("平滑", Action::ToggleSmooth, 221u32, if app.chart_smooth { 4 } else { 0 }, true, 50.0),
+        ("清空", Action::ClearLive, 223u32, 0u8, true, 48.0),
+        (if app.chart_paused { "继续" } else { "暂停" }, Action::ToggleChartPause, 222u32, 0u8, true, 48.0),
+        ("平滑", Action::ToggleSmooth, 221u32, if app.chart_smooth { 4 } else { 0 }, true, 48.0),
         ("清零统计", Action::EnergyReset, 220u32, 0u8, app.connected, 72.0),
         (if app.stream_on { "停推流" } else { "开推流" }, Action::ToggleStream, 219u32, 0u8, app.connected, 64.0),
     ] {
         rx -= bw;
-        draw_button(app, g, t, Rect::new(rx, tb_y, bw, 26.0), label, act, key, style, en);
+        draw_button(app, g, t, Rect::new(rx, tb_y, bw, 28.0), label, act, key, style, en);
         rx -= 6.0;
     }
 
-    let plot = Rect::new(sc.x + 12.0, sc.y + 44.0, sc.w - 24.0, sc.h - 76.0);
+    let plot = Rect::new(sc.x + 12.0, sc.y + 48.0, sc.w - 24.0, sc.h - 80.0);
     app.scope_rect = plot;
     let start = app.live_points.len().saturating_sub(app.chart_window);
     let pts: Vec<ChartPt> = app.live_points.iter().skip(start).cloned().collect();
@@ -896,39 +925,51 @@ fn draw_scope_plot(
 }
 
 fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
-    let gap = 10.0;
-    let bar = Rect::new(area.x, area.y, area.w, 48.0);
+    let gap = 12.0;
+    let bar = Rect::new(area.x, area.y, area.w, 50.0);
     g.draw_card(bar, 10.0, t);
     let mut x = bar.x + 12.0;
-    draw_button(app, g, t, Rect::new(x, bar.y + 9.0, 74.0, 30.0), "读取信息", Action::LogInfo, 300, 0, app.connected);
+    draw_button(app, g, t, Rect::new(x, bar.y + 10.0, 74.0, 30.0), "读取信息", Action::LogInfo, 300, 0, app.connected);
     x += 84.0;
     g.text("起始", Rect::new(x, bar.y, 32.0, bar.h), 11.5, 0, false, 0, t.text_muted);
-    draw_field(app, g, t, Rect::new(x + 32.0, bar.y + 9.0, 72.0, 30.0), FieldId::LogStart, "0", true, 2, 301);
+    draw_field(app, g, t, Rect::new(x + 32.0, bar.y + 10.0, 72.0, 30.0), FieldId::LogStart, "0", true, 2, 301);
     x += 112.0;
     g.text("条数", Rect::new(x, bar.y, 32.0, bar.h), 11.5, 0, false, 0, t.text_muted);
-    draw_field(app, g, t, Rect::new(x + 32.0, bar.y + 9.0, 72.0, 30.0), FieldId::LogLimit, "300", true, 2, 302);
+    draw_field(app, g, t, Rect::new(x + 32.0, bar.y + 10.0, 72.0, 30.0), FieldId::LogLimit, "300", true, 2, 302);
     x += 114.0;
-    draw_button(app, g, t, Rect::new(x, bar.y + 9.0, 78.0, 30.0), "下载记录", Action::LogDownload, 303, 1, app.connected);
+    draw_button(app, g, t, Rect::new(x, bar.y + 10.0, 78.0, 30.0), "下载记录", Action::LogDownload, 303, 1, app.connected);
 
     let mut rx = bar.x + bar.w - 12.0;
     rx -= 76.0;
-    draw_button(app, g, t, Rect::new(rx, bar.y + 9.0, 76.0, 30.0), "清空记录", Action::LogClearOpen, 306, 2, app.connected);
+    draw_button(app, g, t, Rect::new(rx, bar.y + 10.0, 76.0, 30.0), "清空记录", Action::LogClearOpen, 306, 2, app.connected);
     rx -= 78.0;
-    draw_button(app, g, t, Rect::new(rx, bar.y + 9.0, 72.0, 30.0), "导出 JSON", Action::LogExportJson, 305, 0, !app.hist_records.is_empty());
+    draw_button(app, g, t, Rect::new(rx, bar.y + 10.0, 72.0, 30.0), "导出 JSON", Action::LogExportJson, 305, 0, !app.hist_records.is_empty());
     rx -= 74.0;
-    draw_button(app, g, t, Rect::new(rx, bar.y + 9.0, 68.0, 30.0), "导出 CSV", Action::LogExportCsv, 304, 0, !app.hist_records.is_empty());
+    draw_button(app, g, t, Rect::new(rx, bar.y + 10.0, 68.0, 30.0), "导出 CSV", Action::LogExportCsv, 304, 0, !app.hist_records.is_empty());
 
-    if let Some(info) = &app.log_info {
-        let info_txt = format!("总量 {} / {}  ({:.1}%)", info.count, info.capacity, info.count as f32 / info.capacity.max(1) as f32 * 100.0);
-        g.text(&info_txt, Rect::new(x + 88.0, bar.y, 200.0, bar.h), 11.0, 1, true, 0, t.text_muted);
-    } else if !app.log_status.is_empty() {
-        g.text(&app.log_status, Rect::new(x + 88.0, bar.y, 260.0, bar.h), 11.0, 1, false, 0, t.text_muted);
+    let status_x = x + 90.0;
+    let status_w = (rx - 14.0 - status_x).max(0.0);
+    if status_w >= 80.0 {
+        if let Some(info) = &app.log_info {
+            let info_txt = format!("总量 {} / {}  ({:.1}%)", info.count, info.capacity, info.count as f32 / info.capacity.max(1) as f32 * 100.0);
+            g.text(&info_txt, Rect::new(status_x, bar.y, status_w, bar.h), 11.0, 1, true, 0, t.text_muted);
+        } else if !app.log_status.is_empty() {
+            g.text(&app.log_status, Rect::new(status_x, bar.y, status_w, bar.h), 11.0, 1, false, 0, t.text_muted);
+        }
     }
 
     // History chart
-    let hc = Rect::new(area.x, bar.y + bar.h + gap, area.w, 250.0);
+    let hc_h = (area.h * 0.38).clamp(210.0, 300.0);
+    let hc = Rect::new(area.x, bar.y + bar.h + gap, area.w, hc_h);
     g.draw_card(hc, 11.0, t);
-    let plot = Rect::new(hc.x + 12.0, hc.y + 12.0, hc.w - 24.0, hc.h - 24.0);
+    g.text("历史波形", Rect::new(hc.x + 14.0, hc.y + 9.0, 120.0, 20.0), 12.0, 2, false, 0, t.text);
+    let hint_txt = if app.hist_zoom > 1.01 {
+        format!("缩放 {:.1}x  ·  滚轮缩放 / 拖拽平移", app.hist_zoom)
+    } else {
+        "滚轮缩放 / 拖拽平移".into()
+    };
+    g.text(&hint_txt, Rect::new(hc.x + 140.0, hc.y + 9.0, hc.w - 154.0, 20.0), 10.5, 0, false, 2, t.text_dim);
+    let plot = Rect::new(hc.x + 12.0, hc.y + 34.0, hc.w - 24.0, hc.h - 46.0);
     app.hist_rect = plot;
     let total = app.hist_records.len();
     let vis_n = ((total as f32 / app.hist_zoom.max(1.0)).round() as usize).clamp(2.min(total), total.max(2));
@@ -974,7 +1015,7 @@ fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 
     let body = Rect::new(tc.x + 12.0, head.y + head.h + 4.0, tc.w - 24.0, (tc.h - 78.0).max(40.0));
     g.push_clip(body);
-    let row_h = 24.0;
+    let row_h = 26.0;
     let max_scroll = (filtered.len() as f32 * row_h - body.h).max(0.0);
     app.log_scroll = app.log_scroll.clamp(0.0, max_scroll);
     let first = (app.log_scroll / row_h).floor() as usize;
@@ -982,8 +1023,9 @@ fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     for (i, rec) in filtered.iter().enumerate().skip(first).take(count) {
         let yy = body.y + i as f32 * row_h - app.log_scroll;
         if i % 2 == 1 {
-            g.fill_rect(Rect::new(body.x, yy, body.w, row_h), t.bg_surface_2.with_a(0.45));
+            g.fill_rect(Rect::new(body.x, yy, body.w, row_h), t.bg_surface_2.with_a(0.38));
         }
+        g.draw_line(body.x, yy + row_h - 0.5, body.x + body.w, yy + row_h - 0.5, t.border.with_a(0.45), 1.0);
         let vals = [
             rec.seq.to_string(),
             format!("{:.1}", rec.uptime_s),
@@ -1004,34 +1046,38 @@ fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 
 fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let gap = 12.0;
-    let top_bar = Rect::new(area.x, area.y, area.w, 46.0);
+    let top_bar = Rect::new(area.x, area.y, area.w, 50.0);
     g.draw_card(top_bar, 10.0, t);
     g.text(
         &format!("SEQ {} {}", app.cfg.seq, if app.cfg_dirty { "· 未保存" } else { "" }),
-        Rect::new(top_bar.x + 14.0, top_bar.y, 180.0, top_bar.h),
+        Rect::new(top_bar.x + 14.0, top_bar.y, 160.0, top_bar.h),
         12.0,
         2,
         true,
         0,
         if app.cfg_dirty { t.warn } else { t.text_muted },
     );
-    if !app.cfg_status.0.is_empty() {
-        let sc = match app.cfg_status.1 { 1 => t.ok, 2 => t.err, _ => t.text_muted };
-        g.text(&app.cfg_status.0, Rect::new(top_bar.x + 200.0, top_bar.y, 260.0, top_bar.h), 11.5, 1, false, 0, sc);
-    }
     let rx = top_bar.x + top_bar.w - 12.0;
-    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 8.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, app.connected);
-    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 8.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, true);
-    draw_button(app, g, t, Rect::new(rx - 250.0, top_bar.y + 8.0, 76.0, 30.0), "读取配置", Action::CfgRead, 400, 0, app.connected);
+    let status_max = (rx - 264.0 - (top_bar.x + 180.0)).max(0.0);
+    if !app.cfg_status.0.is_empty() && status_max >= 60.0 {
+        let sc = match app.cfg_status.1 { 1 => t.ok, 2 => t.err, _ => t.text_muted };
+        g.text(&app.cfg_status.0, Rect::new(top_bar.x + 180.0, top_bar.y, status_max, top_bar.h), 11.5, 1, false, 0, sc);
+    }
+    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 10.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, app.connected);
+    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 10.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, true);
+    draw_button(app, g, t, Rect::new(rx - 250.0, top_bar.y + 10.0, 76.0, 30.0), "读取配置", Action::CfgRead, 400, 0, app.connected);
 
     let cy = top_bar.y + top_bar.h + gap;
     let cw = (area.w - gap * 2.0) / 3.0;
-    let ch = 310.0;
+    let ch = 330.0;
+    let field_w = (cw * 0.42).clamp(96.0, 128.0);
+    let label_w = (cw - field_w - 40.0).max(80.0);
 
     // Card 1: Calibration
     let c1 = Rect::new(area.x, cy, cw, ch);
     g.draw_card(c1, 11.0, t);
     g.text("采样校准", Rect::new(c1.x + 16.0, c1.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c1.x + 16.0, c1.y + 40.0, c1.x + cw - 16.0, c1.y + 40.0, t.border.with_a(0.75), 1.0);
     let cal_rows = [
         ("分流电阻 (μΩ)", FieldId::CfgShunt, 410u32),
         ("电压增益 (ppm)", FieldId::CfgVg, 411),
@@ -1040,15 +1086,16 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("电流偏置 (mA)", FieldId::CfgIo, 414),
     ];
     for (i, (lbl, fid, key)) in cal_rows.iter().enumerate() {
-        let yy = c1.y + 48.0 + i as f32 * 48.0;
-        g.text(lbl, Rect::new(c1.x + 16.0, yy, cw * 0.52, 30.0), 12.0, 0, false, 0, t.text_muted);
-        draw_field(app, g, t, Rect::new(c1.x + cw - 134.0, yy, 118.0, 30.0), *fid, "0", true, 2, *key);
+        let yy = c1.y + 56.0 + i as f32 * 50.0;
+        g.text(lbl, Rect::new(c1.x + 16.0, yy, label_w, 30.0), 12.0, 0, false, 0, t.text_muted);
+        draw_field(app, g, t, Rect::new(c1.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
     }
 
     // Card 2: Protection
     let c2 = Rect::new(area.x + cw + gap, cy, cw, ch);
     g.draw_card(c2, 11.0, t);
     g.text("保护阈值", Rect::new(c2.x + 16.0, c2.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c2.x + 16.0, c2.y + 40.0, c2.x + cw - 16.0, c2.y + 40.0, t.border.with_a(0.75), 1.0);
     let pro_rows = [
         ("过压保护 (V)", FieldId::CfgOvp, 415u32),
         ("过流保护 (A)", FieldId::CfgOcp, 416),
@@ -1057,18 +1104,19 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("电量上限 (V)", FieldId::CfgVpMax, 419),
     ];
     for (i, (lbl, fid, key)) in pro_rows.iter().enumerate() {
-        let yy = c2.y + 48.0 + i as f32 * 48.0;
-        g.text(lbl, Rect::new(c2.x + 16.0, yy, cw * 0.52, 30.0), 12.0, 0, false, 0, t.text_muted);
-        draw_field(app, g, t, Rect::new(c2.x + cw - 134.0, yy, 118.0, 30.0), *fid, "0", true, 2, *key);
+        let yy = c2.y + 56.0 + i as f32 * 50.0;
+        g.text(lbl, Rect::new(c2.x + 16.0, yy, label_w, 30.0), 12.0, 0, false, 0, t.text_muted);
+        draw_field(app, g, t, Rect::new(c2.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
     }
 
     // Card 3: Display & switches
     let c3 = Rect::new(area.x + (cw + gap) * 2.0, cy, cw, ch);
     g.draw_card(c3, 11.0, t);
     g.text("显示设置", Rect::new(c3.x + 16.0, c3.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 48.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
-    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 48.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
-    let track = Rect::new(c3.x + 24.0, c3.y + 78.0, cw - 48.0, 6.0);
+    g.draw_line(c3.x + 16.0, c3.y + 40.0, c3.x + cw - 16.0, c3.y + 40.0, t.border.with_a(0.75), 1.0);
+    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 56.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 56.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
+    let track = Rect::new(c3.x + 24.0, c3.y + 88.0, cw - 48.0, 6.0);
     app.bl_slider_rect = Rect::new(track.x - 8.0, track.y - 10.0, track.w + 16.0, 26.0);
     g.fill_round(track, 3.0, t.bg_surface_2);
     let pct = (app.cfg.backlight_pct as f32 / 100.0).clamp(0.0, 1.0);
@@ -1077,6 +1125,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     g.fill_circle(tx, track.y + 4.2, 9.0, Rgba(0.0, 0.0, 0.0, 0.22));
     g.fill_circle(tx, track.y + 3.0, 8.0, Rgba::hex(0xFFFFFF, 1.0));
     g.stroke_circle(tx, track.y + 3.0, 8.0, t.accent, 2.0);
+    g.draw_line(c3.x + 16.0, c3.y + 114.0, c3.x + cw - 16.0, c3.y + 114.0, t.border.with_a(0.6), 1.0);
 
     let toggles = [
         ("屏幕旋转 180°", app.tgl_rot.value, Action::CfgToggleRot, 430u32),
@@ -1085,8 +1134,8 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("跳过开机动画", app.tgl_boot.value, Action::CfgToggleBootAnim, 433),
     ];
     for (i, (lbl, pos, act, key)) in toggles.iter().enumerate() {
-        let yy = c3.y + 118.0 + i as f32 * 44.0;
-        g.text(lbl, Rect::new(c3.x + 16.0, yy - 12.0, cw - 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+        let yy = c3.y + 142.0 + i as f32 * 46.0;
+        g.text(lbl, Rect::new(c3.x + 16.0, yy - 12.0, cw - 82.0, 24.0), 12.0, 0, false, 0, t.text_muted);
         draw_toggle(app, g, t, c3.x + cw - 54.0, yy, *pos, *act, *key);
     }
 }
@@ -1118,15 +1167,19 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
         g.text("在线固件", Rect::new(c1.x + 16.0, c1.y + 12.0, 120.0, 22.0), 13.0, 2, false, 0, t.text);
-        g.text(&app.fw_status, Rect::new(c1.x + 16.0, c1.y + 42.0, c1.w - 300.0, 24.0), 11.5, 0, false, 0, t.text_muted);
-        let rx = c1.x + c1.w - 16.0;
-        draw_button(app, g, t, Rect::new(rx - 86.0, c1.y + 28.0, 86.0, 30.0), "检查更新", Action::FwCheck, 510, 0, true);
+        let mut bx = c1.x + c1.w - 16.0;
+        bx -= 86.0;
+        draw_button(app, g, t, Rect::new(bx, c1.y + 28.0, 86.0, 30.0), "检查更新", Action::FwCheck, 510, 0, true);
         if let Some(fc) = &app.fw_check {
             if fc.update_available && fc.can_ota {
-                draw_button(app, g, t, Rect::new(rx - 180.0, c1.y + 28.0, 86.0, 30.0), "下载校验", Action::FwDownload, 511, 1, app.fw_dl_pct.is_none());
+                bx -= 94.0;
+                draw_button(app, g, t, Rect::new(bx, c1.y + 28.0, 86.0, 30.0), "下载校验", Action::FwDownload, 511, 1, app.fw_dl_pct.is_none());
             }
-            draw_button(app, g, t, Rect::new(rx - 266.0, c1.y + 28.0, 78.0, 30.0), "更新说明", Action::FwNotes, 512, 0, true);
+            bx -= 86.0;
+            draw_button(app, g, t, Rect::new(bx, c1.y + 28.0, 78.0, 30.0), "更新说明", Action::FwNotes, 512, 0, true);
         }
+        let status_w = (bx - (c1.x + 16.0) - 14.0).max(120.0);
+        g.text(&app.fw_status, Rect::new(c1.x + 16.0, c1.y + 42.0, status_w, 24.0), 11.5, 0, false, 0, t.text_muted);
         if let Some(notes) = fw_notes {
             let nr = Rect::new(c1.x + 16.0, c1.y + 78.0, c1.w - 32.0, 92.0);
             g.fill_round(nr, 8.0, t.bg_log);
@@ -1210,27 +1263,32 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         let c1_h = if host_notes.is_some() { 268.0 } else { 134.0 };
         let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
-        g.text(&format!("FF-PowerMeter v{}", updater::SHELL_VERSION), Rect::new(c1.x + 16.0, c1.y + 14.0, 260.0, 24.0), 14.5, 3, true, 0, t.text);
+        g.text(&format!("FF-PowerMeter v{}", updater::SHELL_VERSION), Rect::new(c1.x + 16.0, c1.y + 14.0, 220.0, 24.0), 14.5, 3, true, 0, t.text);
         if app.settings.migrated_from_legacy {
-            let pill = Rect::new(c1.x + 240.0, c1.y + 15.0, 112.0, 22.0);
+            let pill = Rect::new(c1.x + 230.0, c1.y + 15.0, 112.0, 22.0);
             g.fill_round(pill, 11.0, t.ok_bg);
             g.text("已从 v1.2 迁移", pill, 10.5, 2, false, 1, t.ok);
         }
-        g.text(&app.host_status, Rect::new(c1.x + 16.0, c1.y + 48.0, c1.w - 300.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+        let mut bx = c1.x + c1.w - 16.0;
+        bx -= 86.0;
+        draw_button(app, g, t, Rect::new(bx, c1.y + 38.0, 86.0, 30.0), "检查更新", Action::AppCheck, 520, 0, !app.host_busy);
+        if app.host_staged.is_some() {
+            bx -= 94.0;
+            draw_button(app, g, t, Rect::new(bx, c1.y + 38.0, 86.0, 30.0), "重启生效", Action::AppAction, 521, 1, true);
+        } else if app.host_check.as_ref().is_some_and(|c| !c.up_to_date) {
+            bx -= 94.0;
+            draw_button(app, g, t, Rect::new(bx, c1.y + 38.0, 86.0, 30.0), "下载补丁", Action::AppAction, 521, 1, !app.host_busy);
+        }
+        if app.host_check.is_some() {
+            bx -= 86.0;
+            draw_button(app, g, t, Rect::new(bx, c1.y + 38.0, 78.0, 30.0), "更新说明", Action::AppNotes, 522, 0, true);
+        }
+        let status_w = (bx - (c1.x + 16.0) - 14.0).max(120.0);
+        g.text(&app.host_status, Rect::new(c1.x + 16.0, c1.y + 48.0, status_w, 24.0), 12.0, 0, false, 0, t.text_muted);
         let pb = Rect::new(c1.x + 16.0, c1.y + 88.0, c1.w - 32.0, 8.0);
         g.fill_round(pb, 4.0, t.bg_surface_2);
         if let Some(pct) = app.host_dl_pct {
             g.fill_round(Rect::new(pb.x, pb.y, pb.w * pct as f32 / 100.0, 8.0), 4.0, t.accent);
-        }
-        let rx = c1.x + c1.w - 16.0;
-        draw_button(app, g, t, Rect::new(rx - 86.0, c1.y + 38.0, 86.0, 30.0), "检查更新", Action::AppCheck, 520, 0, !app.host_busy);
-        if app.host_staged.is_some() {
-            draw_button(app, g, t, Rect::new(rx - 180.0, c1.y + 38.0, 86.0, 30.0), "重启生效", Action::AppAction, 521, 1, true);
-        } else if app.host_check.as_ref().is_some_and(|c| !c.up_to_date) {
-            draw_button(app, g, t, Rect::new(rx - 180.0, c1.y + 38.0, 86.0, 30.0), "下载补丁", Action::AppAction, 521, 1, !app.host_busy);
-        }
-        if app.host_check.is_some() {
-            draw_button(app, g, t, Rect::new(rx - 266.0, c1.y + 38.0, 78.0, 30.0), "更新说明", Action::AppNotes, 522, 0, true);
         }
         if let Some(notes) = host_notes {
             g.text("更新说明", Rect::new(c1.x + 16.0, c1.y + 108.0, 120.0, 18.0), 11.5, 2, false, 0, t.text_muted);
@@ -1243,38 +1301,46 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         }
 
         // Update settings card
-        let c2 = Rect::new(area.x, c1.y + c1.h + 12.0, area.w, 178.0);
+        let c2 = Rect::new(area.x, c1.y + c1.h + 12.0, area.w, 184.0);
         g.draw_card(c2, 11.0, t);
         g.text("更新设置", Rect::new(c2.x + 16.0, c2.y + 12.0, 120.0, 22.0), 13.0, 2, false, 0, t.text);
-        g.text("启动时自动检查更新", Rect::new(c2.x + 16.0, c2.y + 48.0, 200.0, 24.0), 12.0, 0, false, 0, t.text_muted);
-        draw_toggle(app, g, t, c2.x + 220.0, c2.y + 60.0, app.tgl_auto.value, Action::ToggleAutoCheck, 530);
-        g.text("自定义更新源", Rect::new(c2.x + 16.0, c2.y + 88.0, 100.0, 30.0), 12.0, 0, false, 0, t.text_muted);
-        draw_field(app, g, t, Rect::new(c2.x + 120.0, c2.y + 88.0, (c2.w - 310.0).max(160.0), 30.0), FieldId::UpdBaseUrl, "默认 GitHub Releases", true, 0, 531);
-        draw_button(app, g, t, Rect::new(c2.x + c2.w - 178.0, c2.y + 88.0, 72.0, 30.0), "恢复默认", Action::UpdReset, 532, 0, true);
-        draw_button(app, g, t, Rect::new(c2.x + c2.w - 98.0, c2.y + 88.0, 82.0, 30.0), "保存设置", Action::UpdSave, 533, 1, true);
+        g.draw_line(c2.x + 16.0, c2.y + 40.0, c2.x + c2.w - 16.0, c2.y + 40.0, t.border.with_a(0.75), 1.0);
+        g.text("启动时自动检查更新", Rect::new(c2.x + 16.0, c2.y + 54.0, 240.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+        draw_toggle(app, g, t, c2.x + c2.w - 54.0, c2.y + 66.0, app.tgl_auto.value, Action::ToggleAutoCheck, 530);
+        g.text("自定义更新源", Rect::new(c2.x + 16.0, c2.y + 96.0, 100.0, 30.0), 12.0, 0, false, 0, t.text_muted);
+        let url_x = c2.x + 120.0;
+        let reset_x = c2.x + c2.w - 178.0;
+        let url_w = (reset_x - 12.0 - url_x).max(160.0);
+        draw_field(app, g, t, Rect::new(url_x, c2.y + 96.0, url_w, 30.0), FieldId::UpdBaseUrl, "默认 GitHub Releases", true, 0, 531);
+        draw_button(app, g, t, Rect::new(reset_x, c2.y + 96.0, 72.0, 30.0), "恢复默认", Action::UpdReset, 532, 0, true);
+        draw_button(app, g, t, Rect::new(c2.x + c2.w - 98.0, c2.y + 96.0, 82.0, 30.0), "保存设置", Action::UpdSave, 533, 1, true);
         if !app.upd_status.0.is_empty() {
-            g.text(&app.upd_status.0, Rect::new(c2.x + 16.0, c2.y + 132.0, 280.0, 24.0), 11.5, 1, false, 0, if app.upd_status.1 == 2 { t.err } else { t.ok });
+            g.text(&app.upd_status.0, Rect::new(c2.x + 16.0, c2.y + 140.0, 280.0, 24.0), 11.5, 1, false, 0, if app.upd_status.1 == 2 { t.err } else { t.ok });
         }
     }
 }
 
 fn draw_console(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
-    let gap = 10.0;
-    let bar = Rect::new(area.x, area.y, area.w, 46.0);
+    let gap = 12.0;
+    let bar = Rect::new(area.x, area.y, area.w, 50.0);
     g.draw_card(bar, 10.0, t);
-    g.text("隐藏实时流", Rect::new(bar.x + 14.0, bar.y, 80.0, bar.h), 11.5, 0, false, 0, t.text_muted);
-    draw_toggle(app, g, t, bar.x + 92.0, bar.y + 23.0, app.tgl_hide.value, Action::ToggleHideStream, 600);
-    draw_button(app, g, t, Rect::new(bar.x + 148.0, bar.y + 8.0, 62.0, 30.0), "清空", Action::ConsoleClear, 601, 0, true);
+    g.text("隐藏实时流", Rect::new(bar.x + 14.0, bar.y, 76.0, bar.h), 11.5, 0, false, 0, t.text_muted);
+    draw_toggle(app, g, t, bar.x + 90.0, bar.y + 25.0, app.tgl_hide.value, Action::ToggleHideStream, 600);
+    draw_button(app, g, t, Rect::new(bar.x + 144.0, bar.y + 10.0, 62.0, 30.0), "清空", Action::ConsoleClear, 601, 0, true);
+    g.draw_line(bar.x + 218.0, bar.y + 12.0, bar.x + 218.0, bar.y + bar.h - 12.0, t.border_strong, 1.0);
 
     // Manual command selector
     let cmd_lbl = MANUAL_CMDS[app.manual_cmd_idx].1;
     let mx = bar.x + 230.0;
-    draw_button(app, g, t, Rect::new(mx, bar.y + 8.0, 26.0, 30.0), "<", Action::ManualCmdPrev, 602, 0, true);
-    g.fill_round(Rect::new(mx + 30.0, bar.y + 8.0, 124.0, 30.0), 7.0, t.bg_surface_2);
-    g.text(cmd_lbl, Rect::new(mx + 34.0, bar.y + 8.0, 116.0, 30.0), 11.0, 1, true, 1, t.text);
-    draw_button(app, g, t, Rect::new(mx + 158.0, bar.y + 8.0, 26.0, 30.0), ">", Action::ManualCmdNext, 603, 0, true);
-    draw_field(app, g, t, Rect::new(mx + 194.0, bar.y + 8.0, (bar.w - 530.0).max(120.0), 30.0), FieldId::ManualHex, "Hex 负载（可选）", true, 0, 604);
-    draw_button(app, g, t, Rect::new(bar.x + bar.w - 86.0, bar.y + 8.0, 74.0, 30.0), "发送指令", Action::ManualSend, 605, 1, app.connected);
+    draw_button(app, g, t, Rect::new(mx, bar.y + 10.0, 26.0, 30.0), "<", Action::ManualCmdPrev, 602, 0, true);
+    g.fill_round(Rect::new(mx + 30.0, bar.y + 10.0, 128.0, 30.0), 7.0, t.bg_surface_2);
+    g.text(cmd_lbl, Rect::new(mx + 34.0, bar.y + 10.0, 120.0, 30.0), 11.0, 1, true, 1, t.text);
+    draw_button(app, g, t, Rect::new(mx + 162.0, bar.y + 10.0, 26.0, 30.0), ">", Action::ManualCmdNext, 603, 0, true);
+    let send_x = bar.x + bar.w - 86.0;
+    let hex_x = mx + 198.0;
+    let hex_w = (send_x - 10.0 - hex_x).max(80.0);
+    draw_field(app, g, t, Rect::new(hex_x, bar.y + 10.0, hex_w, 30.0), FieldId::ManualHex, "Hex 负载（可选）", true, 0, 604);
+    draw_button(app, g, t, Rect::new(send_x, bar.y + 10.0, 74.0, 30.0), "发送指令", Action::ManualSend, 605, 1, app.connected);
 
     let log_r = Rect::new(area.x, bar.y + bar.h + gap, area.w, (area.y + area.h - bar.y - bar.h - gap).max(160.0));
     g.draw_card(log_r, 11.0, t);
