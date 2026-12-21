@@ -183,7 +183,7 @@ static void handle_key_event(KeyEvent_t evt) {
           case UI_SET_CLR:
             meter_reset_stats(&g_meter);
             ui_frme_wave_clear();
-            trigger_toast("DONE!", COLOR_GREEN);
+            trigger_toast("CLR", COLOR_GREEN);
             break;
           case UI_SET_EXIT:
             save_cfg_if_dirty();

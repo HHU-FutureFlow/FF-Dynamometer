@@ -26,28 +26,38 @@ int main(void) {
   TEST_ASSERT_EQ_STR(m.u_str, "11.920");
   TEST_ASSERT_EQ_STR(m.i_str, "50.017");
   TEST_ASSERT_EQ_STR(m.p_str, "596.20");
-  TEST_ASSERT_EQ_STR(m.vp_str, "VP > 069%");
+  TEST_ASSERT_EQ_STR(m.vp_str, "VP 69%");
   TEST_ASSERT_EQ_STR(m.temp_str, "58");
-  TEST_ASSERT_EQ_STR(m.state_str, "CAU");
+  TEST_ASSERT_EQ_STR(m.state_str, "WARN");
   TEST_ASSERT_EQ_STR(m.tile1, ">>>");
-  TEST_ASSERT_EQ_STR(m.tile2, "!");
-  TEST_ASSERT_EQ_STR(m.tile3, "OC");
+  TEST_ASSERT_EQ_STR(m.tile2, "");
+  TEST_ASSERT_EQ_STR(m.tile3, "REC");
   TEST_ASSERT_EQ_STR(m.energy_str, "1.23Ah 28.4Wh");
 
-  /* Deadband NULL */
+  /* Deadband displays 0.000 instead of cryptic NULL; USB & REC stay visible */
   s.is_null = true;
   s.dir = METER_DIR_NONE;
   s.ui_state = METER_STATE_RUN;
   s.badge_code = METER_BADGE_NONE;
   s.temp_01c = 310;
   ui_format_model(&s, 600, true, true, &m);
-  TEST_ASSERT_EQ_STR(m.i_str, "NULL");
-  TEST_ASSERT_EQ_STR(m.p_str, "NULL");
-  TEST_ASSERT_EQ_STR(m.tile1, "");
+  TEST_ASSERT_EQ_STR(m.i_str, "0.000");
+  TEST_ASSERT_EQ_STR(m.p_str, "0.000");
+  TEST_ASSERT_EQ_STR(m.tile1, "---");
   TEST_ASSERT_EQ_STR(m.tile2, "USB");
   TEST_ASSERT_EQ_STR(m.tile3, "REC");
   TEST_ASSERT_EQ_STR(m.temp_str, "31");
   TEST_ASSERT_EQ_STR(m.state_str, "RUN");
+
+  /* Alarm must NOT hide USB or REC tiles */
+  s.is_null = false;
+  s.dir = METER_DIR_FWD;
+  s.ui_state = METER_STATE_CAU;
+  s.badge_code = METER_BADGE_OC;
+  ui_format_model(&s, 600, true, true, &m);
+  TEST_ASSERT_EQ_STR(m.state_str, "WARN");
+  TEST_ASSERT_EQ_STR(m.tile2, "USB");
+  TEST_ASSERT_EQ_STR(m.tile3, "REC");
 
   /* P >= 1000 W auto-format & reverse current unsigned display */
   s.is_null = false;

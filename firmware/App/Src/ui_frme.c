@@ -164,21 +164,16 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
                        : (uint32_t)snap->power_mw;
 
   if (snap->is_null) {
-    memcpy(out->i_str, "NULL", 5U);
-    memcpy(out->p_str, "NULL", 5U);
+    memcpy(out->i_str, "0.000", 6U);
+    memcpy(out->p_str, "0.000", 6U);
   } else {
     fmt_fixed_3(abs_i, out->i_str);
     fmt_power_mw(abs_p, out->p_str);
   }
 
-  /* VP > XXX% */
+  /* VP XX% (no misleading '>' or leading zero) */
   uint8_t vp = (snap->vp_pct > 100U) ? 100U : snap->vp_pct;
-  memcpy(out->vp_str, "VP > ", 5U);
-  out->vp_str[5] = (char)('0' + (vp / 100U) % 10U);
-  out->vp_str[6] = (char)('0' + (vp / 10U) % 10U);
-  out->vp_str[7] = (char)('0' + vp % 10U);
-  out->vp_str[8] = '%';
-  out->vp_str[9] = '\0';
+  (void)snprintf(out->vp_str, sizeof(out->vp_str), "VP %u%%", (unsigned)vp);
 
   fmt_energy(snap->mah, snap->mwh, out->energy_str);
   fmt_temp(snap->temp_01c, out->temp_str);
@@ -196,14 +191,14 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     memcpy(out->state_str, "ERR", 4U);
     out->state_color = COLOR_RED;
   } else if (snap->ui_state == METER_STATE_CAU) {
-    memcpy(out->state_str, "CAU", 4U);
+    memcpy(out->state_str, "WARN", 5U);
     out->state_color = COLOR_YELLOW;
   } else {
     memcpy(out->state_str, "RUN", 4U);
     out->state_color = COLOR_GREEN;
   }
 
-  /* Tile 1: Direction arrow */
+  /* Tile 1: Direction arrow (always shows idle dashes instead of blank box) */
   if (snap->dir == METER_DIR_FWD) {
     out->tile1 = ">>>";
     out->tile1_color = COLOR_GREEN;
@@ -211,18 +206,12 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     out->tile1 = "<<<";
     out->tile1_color = COLOR_ORANGE;
   } else {
-    out->tile1 = "";
-    out->tile1_color = COLOR_TILE_FILL;
+    out->tile1 = "---";
+    out->tile1_color = COLOR_MUTED_GRAY;
   }
 
-  /* Tile 2: Caution ! or USB */
-  if (snap->ui_state == METER_STATE_ERR) {
-    out->tile2 = "!";
-    out->tile2_color = COLOR_RED;
-  } else if (snap->ui_state == METER_STATE_CAU) {
-    out->tile2 = "!";
-    out->tile2_color = COLOR_YELLOW;
-  } else if (usb_connected) {
+  /* Tile 2: Dedicated USB link status (never obscured by OC/OV/OT alarms) */
+  if (usb_connected) {
     out->tile2 = "USB";
     out->tile2_color = COLOR_CYAN;
   } else {
@@ -230,17 +219,8 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
     out->tile2_color = COLOR_TILE_FILL;
   }
 
-  /* Tile 3: Protection badge or REC */
-  if (snap->badge_code == METER_BADGE_OC) {
-    out->tile3 = "OC";
-    out->tile3_color = COLOR_YELLOW;
-  } else if (snap->badge_code == METER_BADGE_OV) {
-    out->tile3 = "OV";
-    out->tile3_color = COLOR_YELLOW;
-  } else if (snap->badge_code == METER_BADGE_OT) {
-    out->tile3 = "OT";
-    out->tile3_color = COLOR_ORANGE;
-  } else if (log_active) {
+  /* Tile 3: Dedicated logger status (never obscured by OC/OV/OT alarms) */
+  if (log_active) {
     out->tile3 = "REC";
     out->tile3_color = COLOR_GREEN;
   } else {
@@ -288,16 +268,17 @@ static UiPage_t        g_active_page = (UiPage_t)0xFFU;
 static UiRenderModel_t g_prev;
 static bool            g_has_prev = false;
 static uint8_t         g_prev_vp = 0xFFU;
-static char            g_prev_mid[20];
+static char            g_prev_mid[24];
 static char            g_prev_badge[8];
 static uint16_t        g_prev_badge_col = 0U;
 static uint16_t        g_prev_u_col = 0U, g_prev_i_col = 0U, g_prev_p_col = 0U;
 
 static char            g_prev_hdr_badge[8];
 static uint16_t        g_prev_hdr_badge_col = 0U;
-static char            g_prev_stats_uptime[12];
+static char            g_prev_stats_uptime[20];
 static char            g_prev_stats_cards[6][16];
-static char            g_prev_stats_summary[44];
+static char            g_prev_stats_summary[48];
+static uint16_t        g_prev_stats_tcol = 0U;
 
 static uint8_t         g_wave_dirty = 1U;
 static uint8_t         g_prev_wave_ch = 0xFFU;
@@ -312,6 +293,7 @@ static bool            g_prev_dirty = false;
 static uint8_t         g_prev_bl = 0xFFU, g_prev_rot = 0xFFU, g_prev_inv = 0xFFU;
 static bool            g_prev_log_paused = false;
 static bool            g_prev_set_toast = false;
+static const char     *g_prev_set_toast_txt = NULL;
 static bool            g_prev_set_usb = false;
 static bool            g_prev_set_flash = false;
 
@@ -377,30 +359,138 @@ static uint16_t blend_rgb565(uint16_t bg, uint16_t fg, uint8_t alpha) {
   return (uint16_t)((r << 11U) | (g << 5U) | b);
 }
 
-static void draw_big_str_diff(uint16_t x, uint16_t y, uint16_t w_area,
-                              const char *str, const char *prev,
-                              bool force, uint16_t fg) {
+static uint16_t big_char_adv(char ch) {
+  return (ch == '.') ? 9U : (uint16_t)(FONT_BIG_W + 1U);
+}
+
+static uint16_t big_str_width(const char *str) {
+  uint16_t w = 0U;
+  for (size_t i = 0U; str[i] != '\0'; i++) {
+    w = (uint16_t)(w + big_char_adv(str[i]));
+  }
+  return w;
+}
+
+static void draw_big_str_right(uint16_t x, uint16_t y, uint16_t w_area,
+                               const char *str, const char *prev,
+                               bool force, uint16_t fg) {
+  uint16_t total_w = big_str_width(str);
+  uint16_t prev_w = (!force && prev) ? big_str_width(prev) : 0U;
+  uint16_t sx = (w_area > total_w) ? (uint16_t)(x + w_area - total_w) : x;
+  uint16_t prev_sx = (w_area > prev_w) ? (uint16_t)(x + w_area - prev_w) : x;
+  bool layout_changed = force || (total_w != prev_w);
+
+  if (force) {
+    if (sx > x) st7789_fill_rect(x, y, (uint16_t)(sx - x), FONT_BIG_H, COLOR_BLACK);
+  } else if (sx > prev_sx) {
+    st7789_fill_rect(prev_sx, y, (uint16_t)(sx - prev_sx), FONT_BIG_H, COLOR_BLACK);
+  }
+
+  uint16_t cur_x = sx;
   size_t len = strlen(str);
-  size_t plen = (prev && !force) ? strlen(prev) : 0U;
-  uint16_t step = (uint16_t)(FONT_BIG_W + 2U);
-  uint16_t cur_x = x;
-  for (size_t i = 0U; i < len && (cur_x + FONT_BIG_W) <= (x + w_area); i++) {
-    if (force || i >= plen || str[i] != prev[i]) {
-      const uint8_t *g = ui_font_big_glyph(str[i]);
-      if (g) {
-        st7789_draw_glyph_1bpp(cur_x, y, FONT_BIG_W, FONT_BIG_H, g, fg, COLOR_BLACK);
+  size_t plen = (!layout_changed && prev) ? strlen(prev) : 0U;
+  for (size_t i = 0U; i < len && cur_x < (x + w_area); i++) {
+    char ch = str[i];
+    uint16_t adv = big_char_adv(ch);
+    if (layout_changed || i >= plen || ch != prev[i]) {
+      if (ch == '.') {
+        st7789_fill_rect(cur_x, y, adv, FONT_BIG_H, COLOR_BLACK);
+        st7789_fill_rect((uint16_t)(cur_x + 2U), (uint16_t)(y + 20U), 5U, 5U, fg);
+      } else {
+        const uint8_t *g = ui_font_big_glyph(ch);
+        if (g) {
+          st7789_draw_glyph_1bpp(cur_x, y, FONT_BIG_W, FONT_BIG_H, g, fg, COLOR_BLACK);
+        } else {
+          st7789_fill_rect(cur_x, y, FONT_BIG_W, FONT_BIG_H, COLOR_BLACK);
+        }
+        if (adv > FONT_BIG_W) {
+          st7789_fill_rect((uint16_t)(cur_x + FONT_BIG_W), y,
+                           (uint16_t)(adv - FONT_BIG_W), FONT_BIG_H, COLOR_BLACK);
+        }
       }
     }
-    cur_x = (uint16_t)(cur_x + step);
+    cur_x = (uint16_t)(cur_x + adv);
   }
-  uint16_t prev_end = (uint16_t)(x + plen * step);
-  if (force) {
-    if (cur_x < x + w_area) {
-      st7789_fill_rect(cur_x, y, (uint16_t)(x + w_area - cur_x), FONT_BIG_H, COLOR_BLACK);
+}
+
+static uint16_t val_char_adv(char ch) {
+  if (ch == '.' || ch == ':') return 5U;
+  if (ch == ' ') return 4U;
+  return FONT_VAL_W;
+}
+
+static uint16_t val_str_width(const char *str) {
+  uint16_t w = 0U;
+  for (size_t i = 0U; str[i] != '\0'; i++) {
+    w = (uint16_t)(w + val_char_adv(str[i]));
+  }
+  return w;
+}
+
+static void draw_val_str_prop(uint16_t x, uint16_t y, const char *str,
+                              uint16_t fg, uint16_t bg) {
+  uint16_t cx = x;
+  for (size_t i = 0U; str[i] != '\0'; i++) {
+    char ch = str[i];
+    uint16_t adv = val_char_adv(ch);
+    if (ch == '.') {
+      st7789_fill_rect(cx, y, adv, FONT_VAL_H, bg);
+      st7789_fill_rect((uint16_t)(cx + 1U), (uint16_t)(y + 11U), 3U, 3U, fg);
+    } else if (ch == ':') {
+      st7789_fill_rect(cx, y, adv, FONT_VAL_H, bg);
+      st7789_fill_rect((uint16_t)(cx + 1U), (uint16_t)(y + 4U), 3U, 3U, fg);
+      st7789_fill_rect((uint16_t)(cx + 1U), (uint16_t)(y + 10U), 3U, 3U, fg);
+    } else if (ch == ' ') {
+      st7789_fill_rect(cx, y, adv, FONT_VAL_H, bg);
+    } else {
+      const uint8_t *g = ui_font_val_glyph(ch);
+      if (g) {
+        st7789_draw_glyph_1bpp(cx, y, FONT_VAL_W, FONT_VAL_H, g, fg, bg);
+      } else {
+        st7789_fill_rect(cx, y, FONT_VAL_W, FONT_VAL_H, bg);
+      }
     }
-  } else if (cur_x < prev_end && cur_x < x + w_area) {
-    uint16_t clr_end = (prev_end < x + w_area) ? prev_end : (uint16_t)(x + w_area);
-    st7789_fill_rect(cur_x, y, (uint16_t)(clr_end - cur_x), FONT_BIG_H, COLOR_BLACK);
+    cx = (uint16_t)(cx + adv);
+  }
+}
+
+static void draw_val_field_left(uint16_t x, uint16_t y, uint16_t w,
+                                const char *str, uint16_t fg, uint16_t bg) {
+  uint16_t tw = val_str_width(str);
+  if (tw > w) tw = w;
+  draw_val_str_prop(x, y, str, fg, bg);
+  if (tw < w) {
+    st7789_fill_rect((uint16_t)(x + tw), y, (uint16_t)(w - tw), FONT_VAL_H, bg);
+  }
+}
+
+static void draw_val_centered_box(uint16_t rx, uint16_t ry, uint16_t rw, uint16_t rh,
+                                  const char *str, uint16_t fg, uint16_t bg) {
+  uint16_t tw = val_str_width(str);
+  uint16_t sx = (rw > tw) ? (uint16_t)(rx + (rw - tw) / 2U) : rx;
+  uint16_t sy = (rh > FONT_VAL_H) ? (uint16_t)(ry + (rh - FONT_VAL_H) / 2U) : ry;
+  if (sx > rx) st7789_fill_rect(rx, sy, (uint16_t)(sx - rx), FONT_VAL_H, bg);
+  draw_val_str_prop(sx, sy, str, fg, bg);
+  if (sx + tw < rx + rw) {
+    st7789_fill_rect((uint16_t)(sx + tw), sy, (uint16_t)(rx + rw - (sx + tw)), FONT_VAL_H, bg);
+  }
+}
+
+static void to_ohm_display(const char *src, char *dst, size_t cap) {
+  size_t len = strlen(src);
+  if (len == 0U || cap < 2U) {
+    if (cap > 0U) dst[0] = '\0';
+    return;
+  }
+  if (len >= cap) len = cap - 1U;
+  memcpy(dst, src, len);
+  dst[len] = '\0';
+  if (strcmp(dst, "OPEN") == 0) return;
+  if (dst[len - 1U] == 'R') {
+    dst[len - 1U] = UI_CH_OHM;
+  } else if (dst[len - 1U] == 'k' && len + 1U < cap) {
+    dst[len] = UI_CH_OHM;
+    dst[len + 1U] = '\0';
   }
 }
 
@@ -443,6 +533,51 @@ static void draw_med_field(uint16_t x, uint16_t y, uint16_t w, const char *str,
   }
 }
 
+static void draw_med_right(uint16_t x, uint16_t y, uint16_t w, const char *str,
+                           uint16_t fg, uint16_t bg) {
+  size_t len = strlen(str);
+  uint16_t tw = (uint16_t)(len * FONT_MED_W);
+  if (tw > w) tw = w;
+  uint16_t sx = (uint16_t)(x + w - tw);
+  if (sx > x) st7789_fill_rect(x, y, (uint16_t)(sx - x), FONT_MED_H, bg);
+  size_t max_chars = (uint16_t)(w / FONT_MED_W);
+  if (len > max_chars) len = max_chars;
+  for (size_t i = 0U; i < len; i++) {
+    st7789_draw_glyph_1bpp((uint16_t)(sx + i * FONT_MED_W), y,
+                           FONT_MED_W, FONT_MED_H,
+                           ui_font_med_glyph(str[i]), fg, bg);
+  }
+}
+
+static uint16_t med_prop_width(const char *str) {
+  uint16_t w = 0U;
+  for (size_t i = 0U; str[i] != '\0'; i++) {
+    w = (uint16_t)(w + ((str[i] == '.') ? 4U : FONT_MED_W));
+  }
+  return w;
+}
+
+static void draw_med_prop_right(uint16_t x, uint16_t y, uint16_t w, const char *str,
+                                uint16_t fg, uint16_t bg) {
+  uint16_t tw = med_prop_width(str);
+  if (tw > w) tw = w;
+  uint16_t sx = (uint16_t)(x + w - tw);
+  if (sx > x) st7789_fill_rect(x, y, (uint16_t)(sx - x), FONT_MED_H, bg);
+  uint16_t cx = sx;
+  for (size_t i = 0U; str[i] != '\0' && cx < (x + w); i++) {
+    char ch = str[i];
+    if (ch == '.') {
+      st7789_fill_rect(cx, y, 4U, FONT_MED_H, bg);
+      st7789_fill_rect((uint16_t)(cx + 1U), (uint16_t)(y + 10U), 2U, 2U, fg);
+      cx = (uint16_t)(cx + 4U);
+    } else {
+      st7789_draw_glyph_1bpp(cx, y, FONT_MED_W, FONT_MED_H,
+                             ui_font_med_glyph(ch), fg, bg);
+      cx = (uint16_t)(cx + FONT_MED_W);
+    }
+  }
+}
+
 static void draw_med_centered(uint16_t rx, uint16_t ry, uint16_t rw, uint16_t rh,
                               const char *str, uint16_t fg, uint16_t bg) {
   size_t len = strlen(str);
@@ -463,9 +598,9 @@ static void draw_page_pips(uint16_t x, uint16_t y, UiPage_t active) {
 }
 
 static void draw_tile_text(uint16_t ry, const char *str, uint16_t fg) {
-  st7789_fill_rect(260U, (uint16_t)(ry + 5U), 48U, 24U, COLOR_TILE_FILL);
+  st7789_fill_rect(256U, (uint16_t)(ry + 5U), 52U, 24U, COLOR_TILE_FILL);
   if (str && str[0] != '\0') {
-    draw_cap_centered(256U, ry, 56U, 34U, str, fg, COLOR_TILE_FILL);
+    draw_cap_centered(252U, ry, 60U, 34U, str, fg, COLOR_TILE_FILL);
   }
 }
 
@@ -473,20 +608,32 @@ static void draw_header_state_pill_cached(const char *txt, uint16_t col) {
   if (strcmp(txt, g_prev_hdr_badge) == 0 && col == g_prev_hdr_badge_col) {
     return;
   }
-  st7789_draw_round_rect(256U, 4U, 56U, 20U, 5U, col, COLOR_NAVY_FILL);
-  draw_med_centered(256U, 4U, 56U, 20U, txt, col, COLOR_NAVY_FILL);
+  st7789_draw_round_rect(252U, 4U, 60U, 20U, 5U, col, COLOR_NAVY_FILL);
+  draw_med_centered(252U, 4U, 60U, 20U, txt, col, COLOR_NAVY_FILL);
   (void)snprintf(g_prev_hdr_badge, sizeof(g_prev_hdr_badge), "%s", txt);
   g_prev_hdr_badge_col = col;
 }
 
-static void get_effective_badge(const UiRenderModel_t *cur, const UiState_t *st,
-                                const char **out_txt, uint16_t *out_col) {
+static void get_effective_badge(const MeterSnapshot_t *snap, const UiRenderModel_t *cur,
+                                const UiState_t *st, const char **out_txt, uint16_t *out_col) {
   if (st && st->toast_ticks > 0U && st->toast_text) {
     *out_txt = st->toast_text;
     *out_col = st->toast_color;
   } else if (st && st->hold_active) {
-    *out_txt = "HLD";
+    *out_txt = "HOLD";
     *out_col = COLOR_AMBER;
+  } else if (snap && snap->ui_state == METER_STATE_ERR) {
+    *out_txt = "ERR";
+    *out_col = COLOR_RED;
+  } else if (snap && snap->badge_code == METER_BADGE_OT) {
+    *out_txt = "OT";
+    *out_col = COLOR_ORANGE;
+  } else if (snap && snap->badge_code == METER_BADGE_OC) {
+    *out_txt = "OC";
+    *out_col = COLOR_YELLOW;
+  } else if (snap && snap->badge_code == METER_BADGE_OV) {
+    *out_txt = "OV";
+    *out_col = COLOR_YELLOW;
   } else {
     *out_txt = cur->state_str;
     *out_col = cur->state_color;
@@ -504,6 +651,7 @@ void ui_frme_invalidate(void) {
   g_prev_stats_uptime[0] = '\0';
   memset(g_prev_stats_cards, 0, sizeof(g_prev_stats_cards));
   g_prev_stats_summary[0] = '\0';
+  g_prev_stats_tcol = 0U;
   g_wave_dirty = 1U;
   g_wave_force_full = 1U;
   g_wave_has_scale = 0U;
@@ -513,6 +661,7 @@ void ui_frme_invalidate(void) {
   g_prev_wave_ymid[0] = '\0';
   g_prev_wave_ymin[0] = '\0';
   g_prev_set_item = 0xFFU;
+  g_prev_set_toast_txt = NULL;
 }
 
 void ui_frme_init(void) {
@@ -525,29 +674,30 @@ void ui_frme_init(void) {
 static void draw_main_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
 
-  st7789_draw_round_rect(8U, 5U, 80U, 34U, 8U, COLOR_ORANGE, COLOR_NAVY_FILL);
-  draw_cap_centered(8U, 5U, 80U, 34U, "U/V", COLOR_WHITE, COLOR_NAVY_FILL);
+  st7789_draw_round_rect(8U, 5U, 66U, 34U, 7U, COLOR_ORANGE, COLOR_NAVY_FILL);
+  draw_cap_centered(8U, 5U, 66U, 34U, "U/V", COLOR_WHITE, COLOR_NAVY_FILL);
 
-  st7789_draw_round_rect(8U, 44U, 80U, 34U, 8U, COLOR_GREEN, COLOR_NAVY_FILL);
-  draw_cap_centered(8U, 44U, 80U, 34U, "I/A", COLOR_WHITE, COLOR_NAVY_FILL);
+  st7789_draw_round_rect(8U, 44U, 66U, 34U, 7U, COLOR_GREEN, COLOR_NAVY_FILL);
+  draw_cap_centered(8U, 44U, 66U, 34U, "I/A", COLOR_WHITE, COLOR_NAVY_FILL);
 
-  st7789_draw_round_rect(8U, 83U, 80U, 34U, 8U, COLOR_BLUE, COLOR_NAVY_FILL);
-  draw_cap_centered(8U, 83U, 80U, 34U, "P/W", COLOR_WHITE, COLOR_NAVY_FILL);
+  st7789_draw_round_rect(8U, 83U, 66U, 34U, 7U, COLOR_BLUE, COLOR_NAVY_FILL);
+  draw_cap_centered(8U, 83U, 66U, 34U, "P/W", COLOR_WHITE, COLOR_NAVY_FILL);
 
-  st7789_draw_round_rect(256U, 5U, 56U, 34U, 8U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
-  st7789_draw_round_rect(256U, 44U, 56U, 34U, 8U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
-  st7789_draw_round_rect(256U, 83U, 56U, 34U, 8U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
+  st7789_draw_round_rect(252U, 5U, 60U, 34U, 7U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
+  st7789_draw_round_rect(252U, 44U, 60U, 34U, 7U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
+  st7789_draw_round_rect(252U, 83U, 60U, 34U, 7U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
 
-  st7789_fill_rect(8U, 129U, 304U, 2U, COLOR_TILE_EDGE);
-  st7789_fill_rect(82U, 134U, 2U, 32U, COLOR_TILE_EDGE);
-  st7789_fill_rect(200U, 134U, 2U, 32U, COLOR_TILE_EDGE);
-  st7789_fill_rect(256U, 134U, 2U, 32U, COLOR_TILE_EDGE);
+  st7789_fill_rect(8U, 130U, 304U, 1U, COLOR_TILE_EDGE);
+  st7789_fill_rect(78U, 135U, 1U, 30U, COLOR_TILE_EDGE);
+  st7789_fill_rect(198U, 135U, 1U, 30U, COLOR_TILE_EDGE);
+  st7789_fill_rect(250U, 135U, 1U, 30U, COLOR_TILE_EDGE);
 
-  draw_page_pips(23U, 160U, UI_PAGE_MAIN);
+  draw_page_pips(22U, 160U, UI_PAGE_MAIN);
   g_has_prev = false;
   g_prev_vp = 0xFFU;
   g_prev_mid[0] = '\0';
   g_prev_badge[0] = '\0';
+  g_prev_badge_col = 0U;
 }
 
 static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
@@ -556,30 +706,35 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   UiRenderModel_t cur;
   ui_format_model(snap, cfg->otp_01c, usb_connected, log_active, &cur);
 
-  /* Override tile3 to PAU when flash is present but user paused logging */
-  if (snap->badge_code == METER_BADGE_NONE && st->flash_ok && st->log_paused) {
-    cur.tile3 = "PAU";
+  /* Dedicated logger tile stays visible even during OC/OV/OT alarms */
+  if (!st->flash_ok) {
+    cur.tile3 = "NOFL";
+    cur.tile3_color = COLOR_RED;
+  } else if (st->log_paused) {
+    cur.tile3 = "STOP";
     cur.tile3_color = COLOR_AMBER;
   }
 
   uint16_t u_col = (snap->status_flags & METER_FLAG_OV) ? COLOR_YELLOW : COLOR_WHITE;
-  uint16_t i_col = (snap->status_flags & METER_FLAG_OC) ? COLOR_YELLOW :
+  uint16_t i_col = snap->is_null ? COLOR_MUTED_GRAY :
+                   (snap->status_flags & METER_FLAG_OC) ? COLOR_YELLOW :
                    (snap->dir == METER_DIR_REV ? COLOR_ORANGE : COLOR_WHITE);
-  uint16_t p_col = (snap->ui_state == METER_STATE_ERR) ? COLOR_RED : COLOR_WHITE;
+  uint16_t p_col = (snap->ui_state == METER_STATE_ERR) ? COLOR_RED :
+                   snap->is_null ? COLOR_MUTED_GRAY : COLOR_WHITE;
 
   if (!g_has_prev || strcmp(cur.u_str, g_prev.u_str) != 0 || u_col != g_prev_u_col) {
-    draw_big_str_diff(98U, 8U, 150U, cur.u_str, g_prev.u_str,
-                      !g_has_prev || u_col != g_prev_u_col, u_col);
+    draw_big_str_right(80U, 8U, 162U, cur.u_str, g_prev.u_str,
+                       !g_has_prev || u_col != g_prev_u_col, u_col);
     g_prev_u_col = u_col;
   }
   if (!g_has_prev || strcmp(cur.i_str, g_prev.i_str) != 0 || i_col != g_prev_i_col) {
-    draw_big_str_diff(98U, 47U, 150U, cur.i_str, g_prev.i_str,
-                      !g_has_prev || i_col != g_prev_i_col, i_col);
+    draw_big_str_right(80U, 47U, 162U, cur.i_str, g_prev.i_str,
+                       !g_has_prev || i_col != g_prev_i_col, i_col);
     g_prev_i_col = i_col;
   }
   if (!g_has_prev || strcmp(cur.p_str, g_prev.p_str) != 0 || p_col != g_prev_p_col) {
-    draw_big_str_diff(98U, 86U, 150U, cur.p_str, g_prev.p_str,
-                      !g_has_prev || p_col != g_prev_p_col, p_col);
+    draw_big_str_right(80U, 86U, 162U, cur.p_str, g_prev.p_str,
+                       !g_has_prev || p_col != g_prev_p_col, p_col);
     g_prev_p_col = p_col;
   }
 
@@ -593,69 +748,65 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     draw_tile_text(83U, cur.tile3, cur.tile3_color);
   }
 
-  /* VP progress bar */
+  /* VP progress bar (4px tall for better readability) */
   if (snap->vp_pct != g_prev_vp) {
     uint16_t bar_col = (snap->vp_pct >= 80U) ? COLOR_GREEN :
                        (snap->vp_pct >= 30U) ? COLOR_CYAN : COLOR_ORANGE;
-    st7789_draw_progress_bar(8U, 123U, 304U, 3U, snap->vp_pct, bar_col, COLOR_GRID_DARK);
+    st7789_draw_progress_bar(8U, 122U, 304U, 4U, snap->vp_pct, bar_col, COLOR_GRID_DARK);
     g_prev_vp = snap->vp_pct;
   }
 
   if (!g_has_prev || strcmp(cur.vp_str, g_prev.vp_str) != 0) {
-    draw_med_field(11U, 138U, 68U, cur.vp_str, COLOR_WHITE, COLOR_BLACK);
+    draw_med_field(8U, 138U, 66U, cur.vp_str, COLOR_WHITE, COLOR_BLACK);
   }
 
-  /* Middle bottom cell: cycles Ah/Wh -> Peak P/I -> Rload/Vmin via KEY2 short */
-  char mid[20];
+  /* Middle bottom cell: cycles Energy -> Peak -> Load/Vmin via KEY2 short */
+  char mid[24];
   uint16_t mid_col = COLOR_DIM_GRAY;
   if (st->main_sub == UI_MAIN_SUB_ENERGY) {
     memcpy(mid, cur.energy_str, sizeof(cur.energy_str));
   } else if (st->main_sub == UI_MAIN_SUB_PEAK) {
-    char p_pk[8];
-    fmt_power_mw(snap->p_max_mw, p_pk);
-    (void)snprintf(mid, sizeof(mid), "Pk%sW %luA", p_pk, (unsigned long)(snap->i_max_ma / 1000U));
+    uint32_t p_w = snap->p_max_mw / 1000U;
+    uint32_t i_w = snap->i_max_ma / 1000U;
+    uint32_t i_d = (snap->i_max_ma % 1000U) / 100U;
+    if (p_w >= 1000U) {
+      (void)snprintf(mid, sizeof(mid), "PK%lu.%luk %lu.%luA",
+                     (unsigned long)(p_w / 1000U), (unsigned long)((p_w % 1000U) / 100U),
+                     (unsigned long)i_w, (unsigned long)i_d);
+    } else {
+      (void)snprintf(mid, sizeof(mid), "PK%luW %lu.%luA",
+                     (unsigned long)p_w, (unsigned long)i_w, (unsigned long)i_d);
+    }
     mid_col = COLOR_CYAN;
   } else {
-    char r_str[12];
-    ui_fmt_resistance(snap->r_load_mohm, snap->is_null, r_str);
-    (void)snprintf(mid, sizeof(mid), "R:%s Mn%luV", r_str, (unsigned long)(snap->v_min_mv / 1000U));
+    char r_ascii[12], r_disp[12];
+    ui_fmt_resistance(snap->r_load_mohm, snap->is_null, r_ascii);
+    to_ohm_display(r_ascii, r_disp, sizeof(r_disp));
+    uint32_t vm_w = snap->v_min_mv / 1000U;
+    uint32_t vm_d = (snap->v_min_mv % 1000U) / 100U;
+    (void)snprintf(mid, sizeof(mid), "%s %lu.%luV",
+                   r_disp, (unsigned long)vm_w, (unsigned long)vm_d);
     mid_col = COLOR_ORANGE;
   }
   if (!g_has_prev || strcmp(mid, g_prev_mid) != 0) {
-    draw_med_field(88U, 143U, 108U, mid, mid_col, COLOR_BLACK);
+    draw_med_field(82U, 143U, 112U, mid, mid_col, COLOR_BLACK);
     memcpy(g_prev_mid, mid, sizeof(mid));
   }
 
+  /* Temperature in FONT_VAL with unified warning color on digits + °C */
   if (!g_has_prev || strcmp(cur.temp_str, g_prev.temp_str) != 0 || cur.temp_color != g_prev.temp_color) {
-    char t_disp[8];
-    (void)snprintf(t_disp, sizeof(t_disp), "%s", cur.temp_str);
-    uint16_t t_len = (uint16_t)strlen(t_disp);
-    draw_med_str(209U, 143U, t_disp, cur.temp_color, COLOR_BLACK);
-    uint16_t deg_x = (uint16_t)(209U + t_len * FONT_MED_W + 2U);
-    st7789_fill_rect((uint16_t)(209U + t_len * FONT_MED_W), 143U, 2U, FONT_MED_H, COLOR_BLACK);
-    st7789_fill_rect(deg_x, 143U, 4U, 4U, COLOR_WHITE);
-    st7789_fill_rect((uint16_t)(deg_x + 1U), 144U, 2U, 2U, COLOR_BLACK);
-    st7789_fill_rect(deg_x, 147U, 6U, 10U, COLOR_BLACK);
-    st7789_fill_rect((uint16_t)(deg_x + 4U), 143U, 2U, 4U, COLOR_BLACK);
-    draw_med_str((uint16_t)(deg_x + 6U), 143U, "C", COLOR_WHITE, COLOR_BLACK);
-    uint16_t tail_x = (uint16_t)(deg_x + 6U + FONT_MED_W);
-    if (tail_x < 252U) {
-      st7789_fill_rect(tail_x, 143U, (uint16_t)(252U - tail_x), FONT_MED_H, COLOR_BLACK);
-    }
+    char t_disp[10];
+    (void)snprintf(t_disp, sizeof(t_disp), "%s%cC", cur.temp_str, UI_CH_DEG);
+    draw_val_centered_box(200U, 138U, 49U, 24U, t_disp, cur.temp_color, COLOR_BLACK);
   }
 
+  /* Status / protection pill (RUN / HOLD / OV / OC / OT / ERR / toast) */
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
-  get_effective_badge(&cur, st, &b_txt, &b_col);
+  get_effective_badge(snap, &cur, st, &b_txt, &b_col);
   if (!g_has_prev || strcmp(b_txt, g_prev_badge) != 0 || b_col != g_prev_badge_col) {
-    size_t blen = strlen(b_txt);
-    uint16_t tw = (uint16_t)(blen * FONT_CAP_W);
-    uint16_t sx = (52U > tw) ? (uint16_t)(261U + (52U - tw) / 2U) : 261U;
-    if (sx > 261U) st7789_fill_rect(261U, 140U, (uint16_t)(sx - 261U), FONT_CAP_H, COLOR_BLACK);
-    draw_cap_centered(261U, 138U, 52U, 24U, b_txt, b_col, COLOR_BLACK);
-    if (sx + tw < 313U) {
-      st7789_fill_rect((uint16_t)(sx + tw), 140U, (uint16_t)(313U - (sx + tw)), FONT_CAP_H, COLOR_BLACK);
-    }
+    st7789_draw_round_rect(254U, 137U, 58U, 26U, 6U, b_col, COLOR_NAVY_FILL);
+    draw_cap_centered(254U, 137U, 58U, 26U, b_txt, b_col, COLOR_NAVY_FILL);
     (void)snprintf(g_prev_badge, sizeof(g_prev_badge), "%s", b_txt);
     g_prev_badge_col = b_col;
   }
@@ -667,13 +818,13 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
 /* ==================== PAGE 1: STATS ==================== */
 
 static void draw_stat_card_chrome(uint16_t x, uint16_t y, const char *label, uint16_t accent) {
-  st7789_draw_round_rect(x, y, 98U, 40U, 6U, accent, COLOR_CARD_FILL);
-  draw_med_str((uint16_t)(x + 8U), (uint16_t)(y + 5U), label, accent, COLOR_CARD_FILL);
+  st7789_draw_round_rect(x, y, 98U, 41U, 6U, accent, COLOR_CARD_FILL);
+  draw_med_str((uint16_t)(x + 8U), (uint16_t)(y + 4U), label, accent, COLOR_CARD_FILL);
 }
 
 static void update_stat_card_val(uint8_t idx, uint16_t x, uint16_t y, const char *val) {
   if (strcmp(val, g_prev_stats_cards[idx]) == 0) return;
-  draw_med_field((uint16_t)(x + 8U), (uint16_t)(y + 21U), 84U, val, COLOR_WHITE, COLOR_CARD_FILL);
+  draw_val_field_left((uint16_t)(x + 8U), (uint16_t)(y + 20U), 84U, val, COLOR_WHITE, COLOR_CARD_FILL);
   (void)snprintf(g_prev_stats_cards[idx], sizeof(g_prev_stats_cards[idx]), "%s", val);
 }
 
@@ -683,23 +834,24 @@ static void draw_stats_chrome(void) {
   draw_med_centered(8U, 4U, 58U, 20U, "STATS", COLOR_CYAN, COLOR_NAVY_FILL);
   st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
 
-  draw_stat_card_chrome(8U, 32U, "V MAX", COLOR_ORANGE);
-  draw_stat_card_chrome(111U, 32U, "I MAX", COLOR_GREEN);
-  draw_stat_card_chrome(214U, 32U, "P MAX", COLOR_BLUE);
-  draw_stat_card_chrome(8U, 78U, "V MIN", COLOR_ORANGE_DIM);
-  draw_stat_card_chrome(111U, 78U, "P AVG", COLOR_CYAN);
-  draw_stat_card_chrome(214U, 78U, "R LOAD", COLOR_TILE_EDGE);
+  draw_stat_card_chrome(8U, 31U, "V MAX", COLOR_ORANGE);
+  draw_stat_card_chrome(111U, 31U, "I MAX", COLOR_GREEN);
+  draw_stat_card_chrome(214U, 31U, "P MAX", COLOR_BLUE);
+  draw_stat_card_chrome(8U, 77U, "V MIN", COLOR_ORANGE_DIM);
+  draw_stat_card_chrome(111U, 77U, "P AVG", COLOR_CYAN);
+  draw_stat_card_chrome(214U, 77U, "R LOAD", COLOR_PURPLE);
 
-  st7789_draw_round_rect(8U, 124U, 304U, 24U, 5U, COLOR_TILE_EDGE, COLOR_NAVY_FILL);
+  st7789_draw_round_rect(8U, 123U, 304U, 25U, 5U, COLOR_TILE_EDGE, COLOR_NAVY_FILL);
 
   draw_page_pips(8U, 159U, UI_PAGE_STATS);
-  draw_med_str(116U, 153U, "K1:PAGE  K1L:HLD  K2L:RST", COLOR_MUTED_GRAY, COLOR_BLACK);
+  draw_med_right(96U, 153U, 216U, "K1:PAGE  K1L:HOLD  K2L:RST", COLOR_MUTED_GRAY, COLOR_BLACK);
 
   g_prev_hdr_badge[0] = '\0';
   g_prev_hdr_badge_col = 0U;
   g_prev_stats_uptime[0] = '\0';
   memset(g_prev_stats_cards, 0, sizeof(g_prev_stats_cards));
   g_prev_stats_summary[0] = '\0';
+  g_prev_stats_tcol = 0U;
 }
 
 static void render_stats_page(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
@@ -707,65 +859,59 @@ static void render_stats_page(const MeterSnapshot_t *snap, const DeviceConfig_t 
   UiRenderModel_t cur;
   ui_format_model(snap, cfg->otp_01c, usb_connected, st->flash_ok && !st->log_paused, &cur);
 
-  char buf[16], t_str[12];
+  char buf[16], t_str[12], up_disp[20];
   ui_fmt_uptime(snap->session_s, t_str);
-  if (strcmp(t_str, g_prev_stats_uptime) != 0) {
-    draw_med_field(74U, 7U, 72U, t_str, COLOR_DIM_GRAY, COLOR_BLACK);
-    (void)snprintf(g_prev_stats_uptime, sizeof(g_prev_stats_uptime), "%s", t_str);
+  (void)snprintf(up_disp, sizeof(up_disp), "TIME %s", t_str);
+  if (strcmp(up_disp, g_prev_stats_uptime) != 0) {
+    draw_med_field(74U, 7U, 112U, up_disp, COLOR_DIM_GRAY, COLOR_BLACK);
+    (void)snprintf(g_prev_stats_uptime, sizeof(g_prev_stats_uptime), "%s", up_disp);
   }
 
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
-  get_effective_badge(&cur, st, &b_txt, &b_col);
+  get_effective_badge(snap, &cur, st, &b_txt, &b_col);
   draw_header_state_pill_cached(b_txt, b_col);
 
-  char vstr[8], istr[8], pstr[8];
+  char vstr[8], istr[8], pstr[8], r_ascii[12];
   fmt_fixed_3(snap->v_max_mv, vstr);
-  (void)snprintf(buf, sizeof(buf), "%s V", vstr);
-  update_stat_card_val(0U, 8U, 32U, buf);
+  (void)snprintf(buf, sizeof(buf), "%sV", vstr);
+  update_stat_card_val(0U, 8U, 31U, buf);
 
   fmt_fixed_3(snap->i_max_ma, istr);
-  (void)snprintf(buf, sizeof(buf), "%s A", istr);
-  update_stat_card_val(1U, 111U, 32U, buf);
+  (void)snprintf(buf, sizeof(buf), "%sA", istr);
+  update_stat_card_val(1U, 111U, 31U, buf);
 
   fmt_power_mw(snap->p_max_mw, pstr);
-  (void)snprintf(buf, sizeof(buf), "%s W", pstr);
-  update_stat_card_val(2U, 214U, 32U, buf);
+  (void)snprintf(buf, sizeof(buf), "%sW", pstr);
+  update_stat_card_val(2U, 214U, 31U, buf);
 
   fmt_fixed_3(snap->v_min_mv, vstr);
-  (void)snprintf(buf, sizeof(buf), "%s V", vstr);
-  update_stat_card_val(3U, 8U, 78U, buf);
+  (void)snprintf(buf, sizeof(buf), "%sV", vstr);
+  update_stat_card_val(3U, 8U, 77U, buf);
 
   fmt_power_mw(snap->p_avg_mw, pstr);
-  (void)snprintf(buf, sizeof(buf), "%s W", pstr);
-  update_stat_card_val(4U, 111U, 78U, buf);
+  (void)snprintf(buf, sizeof(buf), "%sW", pstr);
+  update_stat_card_val(4U, 111U, 77U, buf);
 
-  ui_fmt_resistance(snap->r_load_mohm, snap->is_null, buf);
-  update_stat_card_val(5U, 214U, 78U, buf);
+  ui_fmt_resistance(snap->r_load_mohm, snap->is_null, r_ascii);
+  to_ohm_display(r_ascii, buf, sizeof(buf));
+  update_stat_card_val(5U, 214U, 77U, buf);
 
-  char summary[44];
-  char tmax_s[8];
+  char tmax_s[8], left_s[32], right_s[16], summary[48];
   fmt_temp(snap->t_max_01c, tmax_s);
-  (void)snprintf(summary, sizeof(summary), "%s  Tmax:%sC", cur.energy_str, tmax_s);
-  if (strcmp(summary, g_prev_stats_summary) != 0) {
-    draw_med_centered(12U, 127U, 296U, 18U, summary, COLOR_WHITE, COLOR_NAVY_FILL);
-    /* Clear left/right sides inside the summary bar only if shorter than prior */
-    size_t slen = strlen(summary);
-    size_t plen = strlen(g_prev_stats_summary);
-    if (slen < plen) {
-      uint16_t old_w = (uint16_t)(plen * FONT_MED_W);
-      uint16_t old_sx = (296U > old_w) ? (uint16_t)(12U + (296U - old_w) / 2U) : 12U;
-      uint16_t new_w = (uint16_t)(slen * FONT_MED_W);
-      uint16_t new_sx = (296U > new_w) ? (uint16_t)(12U + (296U - new_w) / 2U) : 12U;
-      if (new_sx > old_sx) {
-        st7789_fill_rect(old_sx, 129U, (uint16_t)(new_sx - old_sx), FONT_MED_H, COLOR_NAVY_FILL);
-      }
-      if (old_sx + old_w > new_sx + new_w) {
-        st7789_fill_rect((uint16_t)(new_sx + new_w), 129U,
-                         (uint16_t)((old_sx + old_w) - (new_sx + new_w)), FONT_MED_H, COLOR_NAVY_FILL);
-      }
-    }
+  uint16_t t_col = (snap->t_max_01c >= cfg->otp_01c) ? COLOR_RED :
+                   (snap->t_max_01c >= 500) ? COLOR_ORANGE : COLOR_WHITE;
+  (void)snprintf(left_s, sizeof(left_s), "%s  |  TMAX ", cur.energy_str);
+  (void)snprintf(right_s, sizeof(right_s), "%s%cC", tmax_s, UI_CH_DEG);
+  (void)snprintf(summary, sizeof(summary), "%s%s", left_s, right_s);
+  if (strcmp(summary, g_prev_stats_summary) != 0 || t_col != g_prev_stats_tcol) {
+    uint16_t tw = (uint16_t)(strlen(summary) * FONT_MED_W);
+    uint16_t sx = (296U > tw) ? (uint16_t)(12U + (296U - tw) / 2U) : 12U;
+    st7789_fill_rect(12U, 128U, 296U, FONT_MED_H, COLOR_NAVY_FILL);
+    draw_med_str(sx, 128U, left_s, COLOR_WHITE, COLOR_NAVY_FILL);
+    draw_med_str((uint16_t)(sx + strlen(left_s) * FONT_MED_W), 128U, right_s, t_col, COLOR_NAVY_FILL);
     (void)snprintf(g_prev_stats_summary, sizeof(g_prev_stats_summary), "%s", summary);
+    g_prev_stats_tcol = t_col;
   }
 }
 
@@ -791,33 +937,43 @@ static uint32_t wave_min_span(UiWaveCh_t ch) {
   }
 }
 
-static void fmt_wave_val(uint32_t val, UiWaveCh_t ch, char out[16]) {
+static void fmt_wave_val(uint32_t val, UiWaveCh_t ch, bool with_unit, char out[16]) {
   switch (ch) {
     case UI_WAVE_CH_P: {
       uint32_t w = val / 1000U;
       uint32_t f = val % 1000U;
       if (w >= 100U) {
-        (void)snprintf(out, 16U, "%lu.%luW", (unsigned long)w, (unsigned long)(f / 100U));
+        (void)snprintf(out, 16U, with_unit ? "%lu.%luW" : "%lu.%lu",
+                       (unsigned long)w, (unsigned long)(f / 100U));
       } else {
-        (void)snprintf(out, 16U, "%lu.%02luW", (unsigned long)w, (unsigned long)(f / 10U));
+        (void)snprintf(out, 16U, with_unit ? "%lu.%02luW" : "%lu.%02lu",
+                       (unsigned long)w, (unsigned long)(f / 10U));
       }
       break;
     }
     case UI_WAVE_CH_I: {
       uint32_t w = val / 1000U;
       uint32_t f = (val % 1000U) / 10U;
-      (void)snprintf(out, 16U, "%lu.%02luA", (unsigned long)w, (unsigned long)f);
+      (void)snprintf(out, 16U, with_unit ? "%lu.%02luA" : "%lu.%02lu",
+                     (unsigned long)w, (unsigned long)f);
       break;
     }
     case UI_WAVE_CH_U: {
       uint32_t w = val / 1000U;
       uint32_t f = (val % 1000U) / 10U;
-      (void)snprintf(out, 16U, "%lu.%02luV", (unsigned long)w, (unsigned long)f);
+      (void)snprintf(out, 16U, with_unit ? "%lu.%02luV" : "%lu.%02lu",
+                     (unsigned long)w, (unsigned long)f);
       break;
     }
     case UI_WAVE_CH_T:
       if (val > 9999U) val = 9999U;
-      (void)snprintf(out, 16U, "%lu.%luC", (unsigned long)(val / 10U), (unsigned long)(val % 10U));
+      if (with_unit) {
+        (void)snprintf(out, 16U, "%lu.%lu%cC", (unsigned long)(val / 10U),
+                       (unsigned long)(val % 10U), UI_CH_DEG);
+      } else {
+        (void)snprintf(out, 16U, "%lu.%lu", (unsigned long)(val / 10U),
+                       (unsigned long)(val % 10U));
+      }
       break;
     default:
       out[0] = '\0';
@@ -847,7 +1003,7 @@ static void draw_wave_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 28U, 304U, 118U, 6U, COLOR_TILE_EDGE, COLOR_BLACK);
   draw_page_pips(8U, 159U, UI_PAGE_WAVE);
-  draw_med_str(122U, 153U, "K1:PAGE  K2:CH  K2L:TB", COLOR_MUTED_GRAY, COLOR_BLACK);
+  draw_med_right(96U, 153U, 216U, "K1:PAGE  K2:CH  K2L:TIME", COLOR_MUTED_GRAY, COLOR_BLACK);
 
   g_prev_hdr_badge[0] = '\0';
   g_prev_hdr_badge_col = 0U;
@@ -875,11 +1031,11 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   const WaveRing_t *ring = st->wave_slow ? &g_wave_slow : &g_wave_fast;
 
   if (g_prev_wave_ch != (uint8_t)st->wave_ch || g_prev_wave_slow != st->wave_slow) {
-    st7789_draw_round_rect(8U, 4U, 46U, 20U, 5U, col, COLOR_NAVY_FILL);
-    draw_med_centered(8U, 4U, 46U, 20U, ch_names[st->wave_ch], col, COLOR_NAVY_FILL);
+    st7789_draw_round_rect(8U, 4U, 48U, 20U, 5U, col, COLOR_NAVY_FILL);
+    draw_med_centered(8U, 4U, 48U, 20U, ch_names[st->wave_ch], col, COLOR_NAVY_FILL);
 
-    st7789_draw_round_rect(198U, 4U, 48U, 20U, 5U, COLOR_TILE_EDGE, COLOR_NAVY_FILL);
-    draw_med_centered(198U, 4U, 48U, 20U, st->wave_slow ? "120s" : "12s", COLOR_WHITE, COLOR_NAVY_FILL);
+    st7789_draw_round_rect(194U, 4U, 50U, 20U, 5U, COLOR_TILE_EDGE, COLOR_NAVY_FILL);
+    draw_med_centered(194U, 4U, 50U, 20U, st->wave_slow ? "120s" : "12s", COLOR_WHITE, COLOR_NAVY_FILL);
     g_prev_wave_ch = (uint8_t)st->wave_ch;
     g_prev_wave_slow = st->wave_slow;
     g_prev_wave_live[0] = '\0';
@@ -888,21 +1044,21 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     g_wave_dirty = 1U;
   }
 
-  /* Live reading in header (only redraw on text change) */
+  /* Live reading in header using larger FONT_VAL */
   char live_s[16];
   uint32_t latest = 0U;
   if (ring->count > 0U) {
     latest = wave_ring_at(ring, (uint8_t)(ring->count - 1U), st->wave_ch);
   }
-  fmt_wave_val(latest, st->wave_ch, live_s);
+  fmt_wave_val(latest, st->wave_ch, true, live_s);
   if (strcmp(live_s, g_prev_wave_live) != 0) {
-    draw_med_field(62U, 7U, 126U, live_s, col, COLOR_BLACK);
+    draw_val_field_left(64U, 6U, 122U, live_s, col, COLOR_BLACK);
     (void)snprintf(g_prev_wave_live, sizeof(g_prev_wave_live), "%s", live_s);
   }
 
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
-  get_effective_badge(&cur, st, &b_txt, &b_col);
+  get_effective_badge(snap, &cur, st, &b_txt, &b_col);
   draw_header_state_pill_cached(b_txt, b_col);
 
   if (!g_wave_dirty && !g_wave_force_full) return;
@@ -958,21 +1114,21 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   uint32_t vmax = (g_wave_disp_vmax > vmin) ? g_wave_disp_vmax : (vmin + min_sp);
   uint32_t span = vmax - vmin;
 
-  /* Y labels (only redraw when formatted text changes) */
+  /* Y labels right-aligned without redundant unit suffix */
   char lbl[16];
-  fmt_wave_val(vmax, st->wave_ch, lbl);
+  fmt_wave_val(vmax, st->wave_ch, false, lbl);
   if (strcmp(lbl, g_prev_wave_ymax) != 0) {
-    draw_med_field(12U, 34U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
+    draw_med_prop_right(11U, 34U, 49U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
     (void)snprintf(g_prev_wave_ymax, sizeof(g_prev_wave_ymax), "%s", lbl);
   }
-  fmt_wave_val(vmin + span / 2U, st->wave_ch, lbl);
+  fmt_wave_val(vmin + span / 2U, st->wave_ch, false, lbl);
   if (strcmp(lbl, g_prev_wave_ymid) != 0) {
-    draw_med_field(12U, 79U, 50U, lbl, COLOR_MUTED_GRAY, COLOR_BLACK);
+    draw_med_prop_right(11U, 79U, 49U, lbl, COLOR_MUTED_GRAY, COLOR_BLACK);
     (void)snprintf(g_prev_wave_ymid, sizeof(g_prev_wave_ymid), "%s", lbl);
   }
-  fmt_wave_val(vmin, st->wave_ch, lbl);
+  fmt_wave_val(vmin, st->wave_ch, false, lbl);
   if (strcmp(lbl, g_prev_wave_ymin) != 0) {
-    draw_med_field(12U, 124U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
+    draw_med_prop_right(11U, 124U, 49U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
     (void)snprintf(g_prev_wave_ymin, sizeof(g_prev_wave_ymin), "%s", lbl);
   }
 
@@ -1084,17 +1240,19 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
 
 static void draw_set_row(uint8_t row, const char *label, const char *val,
                          bool selected, uint8_t bar_pct, uint16_t val_col) {
-  uint16_t y = (uint16_t)(32U + (uint16_t)row * 19U);
+  uint16_t y = (uint16_t)(31U + (uint16_t)row * 19U);
   uint16_t bg = selected ? COLOR_TILE_FILL : COLOR_BLACK;
-  st7789_fill_rect(8U, y, 304U, 17U, bg);
+  st7789_fill_rect(8U, y, 304U, 18U, bg);
   if (selected) {
-    st7789_fill_rect(8U, y, 3U, 17U, COLOR_CYAN);
+    st7789_fill_rect(8U, y, 3U, 18U, COLOR_CYAN);
   }
   draw_med_str(18U, (uint16_t)(y + 2U), label, selected ? COLOR_WHITE : COLOR_DIM_GRAY, bg);
   if (row == UI_SET_BL) {
-    st7789_draw_progress_bar(148U, (uint16_t)(y + 6U), 92U, 5U, bar_pct, COLOR_ORANGE, COLOR_GRID_DARK);
+    st7789_draw_progress_bar(136U, (uint16_t)(y + 6U), 116U, 5U, bar_pct, COLOR_ORANGE, COLOR_GRID_DARK);
+    draw_med_right(260U, (uint16_t)(y + 2U), 44U, val, val_col, bg);
+  } else {
+    draw_med_right(236U, (uint16_t)(y + 2U), 68U, val, val_col, bg);
   }
-  draw_med_field(246U, (uint16_t)(y + 2U), 62U, val, val_col, bg);
 }
 
 static void draw_set_chrome(void) {
@@ -1104,12 +1262,14 @@ static void draw_set_chrome(void) {
   st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
 
   draw_page_pips(8U, 159U, UI_PAGE_SET);
-  draw_med_str(116U, 153U, "K1:NEXT  K2:CHG  K1L:EXIT", COLOR_MUTED_GRAY, COLOR_BLACK);
+  draw_med_right(96U, 153U, 216U, "K1:NEXT  K2:EDIT  K1L:EXIT", COLOR_MUTED_GRAY, COLOR_BLACK);
   g_prev_set_item = 0xFFU;
+  g_prev_set_toast_txt = NULL;
 }
 
 static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool usb_connected) {
   bool toast_on = (st->toast_ticks > 0U && st->toast_text != NULL);
+  const char *toast_txt = toast_on ? st->toast_text : NULL;
 
   if (g_prev_set_item == (uint8_t)st->set_item &&
       g_prev_dirty == st->cfg_dirty &&
@@ -1118,36 +1278,51 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
       g_prev_inv == cfg->lcd_invert &&
       g_prev_log_paused == st->log_paused &&
       g_prev_set_toast == toast_on &&
+      g_prev_set_toast_txt == toast_txt &&
       g_prev_set_usb == usb_connected &&
       g_prev_set_flash == st->flash_ok) {
     return;
   }
 
-  char hdr[28];
-  (void)snprintf(hdr, sizeof(hdr), "FW1.1 %s %s",
-                 st->flash_ok ? "FL:OK" : "FL:NO",
-                 usb_connected ? "USB" : "---");
-  draw_med_field(176U, 7U, 136U, hdr, COLOR_DIM_GRAY, COLOR_BLACK);
-  draw_med_field(74U, 7U, 88U,
-                 st->cfg_dirty ? "*UNSAVED" : "SAVED",
-                 st->cfg_dirty ? COLOR_AMBER : COLOR_GREEN, COLOR_BLACK);
+  /* Show transient toasts in the header slot instead of corrupting RESET DATA */
+  if (toast_on) {
+    draw_med_field(74U, 7U, 96U, st->toast_text, st->toast_color, COLOR_BLACK);
+  } else {
+    draw_med_field(74U, 7U, 96U,
+                   st->cfg_dirty ? "*UNSAVED" : "SAVED",
+                   st->cfg_dirty ? COLOR_AMBER : COLOR_GREEN, COLOR_BLACK);
+  }
 
-  char bl_s[8];
+  char hdr[24];
+  if (!st->flash_ok) {
+    (void)snprintf(hdr, sizeof(hdr), "v1.1  NOFL%s", usb_connected ? " USB" : "");
+  } else if (usb_connected) {
+    (void)snprintf(hdr, sizeof(hdr), "v1.1  USB");
+  } else {
+    (void)snprintf(hdr, sizeof(hdr), "v1.1");
+  }
+  draw_med_right(174U, 7U, 138U, hdr, st->flash_ok ? COLOR_DIM_GRAY : COLOR_RED, COLOR_BLACK);
+
+  char bl_s[8], rot_s[8];
   (void)snprintf(bl_s, sizeof(bl_s), "%u%%", (unsigned)cfg->backlight_pct);
+  (void)snprintf(rot_s, sizeof(rot_s), cfg->lcd_rotation ? "180%c" : "0%c", UI_CH_DEG);
+
   draw_set_row(UI_SET_BL, "BACKLIGHT", bl_s, st->set_item == UI_SET_BL,
                cfg->backlight_pct, COLOR_ORANGE);
-  draw_set_row(UI_SET_ROT, "ROTATION", cfg->lcd_rotation ? "180 DEG" : "0 DEG",
+  draw_set_row(UI_SET_ROT, "ROTATION", rot_s,
                st->set_item == UI_SET_ROT, 0U, COLOR_WHITE);
-  draw_set_row(UI_SET_INV, "LCD INVERT", cfg->lcd_invert ? "ON" : "OFF",
+  draw_set_row(UI_SET_INV, "COLOR INV", cfg->lcd_invert ? "ON" : "OFF",
                st->set_item == UI_SET_INV, 0U, cfg->lcd_invert ? COLOR_GREEN : COLOR_DIM_GRAY);
-  draw_set_row(UI_SET_LOG, "FLASH LOG",
-               !st->flash_ok ? "NO FLASH" : (st->log_paused ? "PAUSED" : "ON"),
+  draw_set_row(UI_SET_LOG, "DATA LOG",
+               !st->flash_ok ? "NO FLASH" : (st->log_paused ? "STOP" : "ON"),
                st->set_item == UI_SET_LOG, 0U,
                !st->flash_ok ? COLOR_RED : (st->log_paused ? COLOR_AMBER : COLOR_GREEN));
+
+  bool clr_toast = (toast_on && strcmp(st->toast_text, "CLR") == 0);
   draw_set_row(UI_SET_CLR, "RESET DATA",
-               toast_on ? st->toast_text : "PRESS K2",
+               clr_toast ? "CLEARED" : "PRESS K2",
                st->set_item == UI_SET_CLR, 0U,
-               toast_on ? st->toast_color : COLOR_CYAN);
+               clr_toast ? COLOR_GREEN : COLOR_CYAN);
   draw_set_row(UI_SET_EXIT, "SAVE & EXIT", "-> MAIN",
                st->set_item == UI_SET_EXIT, 0U, COLOR_GREEN);
 
@@ -1158,6 +1333,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   g_prev_inv = cfg->lcd_invert;
   g_prev_log_paused = st->log_paused;
   g_prev_set_toast = toast_on;
+  g_prev_set_toast_txt = toast_txt;
   g_prev_set_usb = usb_connected;
   g_prev_set_flash = st->flash_ok;
 }

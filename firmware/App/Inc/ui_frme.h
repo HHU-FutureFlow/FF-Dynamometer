@@ -48,7 +48,7 @@ typedef struct {
   char     vp_str[10];
   char     energy_str[16];
   char     temp_str[8];
-  char     state_str[4];
+  char     state_str[6];
   uint16_t state_color;
   uint16_t temp_color;
   const char *tile1;

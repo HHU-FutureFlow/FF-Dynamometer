@@ -22,8 +22,9 @@
 #define COLOR_YELLOW      0xFEA0U /* CAU caution & ! alert */
 #define COLOR_AMBER       0xFD20U /* HOLD freeze indicator */
 #define COLOR_RED         0xF9E6U /* ERR / severe fault */
+#define COLOR_PURPLE      0xB3DFU /* Soft violet for R LOAD card */
 #define COLOR_DIM_GRAY    0xBDF7U /* Secondary label text */
-#define COLOR_MUTED_GRAY  0x6B6DU /* Subtle hint / inactive pip */
+#define COLOR_MUTED_GRAY  0x73AEU /* Subtle hint / inactive pip */
 
 #ifndef UI_HOST_TEST
 void st7789_init(uint8_t rotation, uint8_t invert, uint8_t bgr);
