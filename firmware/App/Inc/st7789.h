@@ -37,6 +37,16 @@ void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,
                             const uint8_t *bmp, uint16_t fg, uint16_t bg);
 void st7789_draw_progress_bar(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                               uint8_t pct, uint16_t fg, uint16_t bg);
+void st7789_draw_rle_2bpp_fx(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                             const uint8_t *rle, uint32_t rle_len,
+                             const uint16_t pal[4],
+                             uint16_t clip_x1,
+                             uint16_t hi_x0, uint16_t hi_x1,
+                             const uint16_t hi_pal[4]);
+void st7789_draw_tagged_rle_2bpp(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                                 const uint8_t *rle, uint32_t rle_len,
+                                 const uint16_t pal_a[4],
+                                 const uint16_t pal_b[4]);
 #endif
 
 #endif /* ST7789_H */

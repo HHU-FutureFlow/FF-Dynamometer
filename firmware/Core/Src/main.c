@@ -8,6 +8,7 @@
 #include "lm75bd.h"
 #include "meter_engine.h"
 #include "st7789.h"
+#include "ui_boot_logos.h"
 #include "ui_frme.h"
 #include "usb_proto.h"
 #include "usbd_cdc_if.h"
@@ -49,13 +50,17 @@ static void proto_get_live(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_
   if (keys_raw) *keys_raw = read_keys_raw();
 }
 
+static uint8_t g_prev_lcd_rot = 0xFFU;
+static uint8_t g_prev_lcd_inv = 0xFFU;
+static uint8_t g_prev_lcd_bgr = 0xFFU;
+
 static void proto_apply_cfg(const DeviceConfig_t *cfg) {
-  static uint8_t prev_rot = 0xFFU, prev_inv = 0xFFU, prev_bgr = 0xFFU;
   meter_update_cfg(&g_meter, cfg);
-  if (cfg->lcd_rotation != prev_rot || cfg->lcd_invert != prev_inv || cfg->lcd_bgr != prev_bgr) {
-    prev_rot = cfg->lcd_rotation;
-    prev_inv = cfg->lcd_invert;
-    prev_bgr = cfg->lcd_bgr;
+  if (cfg->lcd_rotation != g_prev_lcd_rot || cfg->lcd_invert != g_prev_lcd_inv ||
+      cfg->lcd_bgr != g_prev_lcd_bgr) {
+    g_prev_lcd_rot = cfg->lcd_rotation;
+    g_prev_lcd_inv = cfg->lcd_invert;
+    g_prev_lcd_bgr = cfg->lcd_bgr;
     st7789_init(cfg->lcd_rotation, cfg->lcd_invert, cfg->lcd_bgr);
     ui_frme_init();
   }
@@ -230,7 +235,14 @@ int main(void) {
   g_ui.flash_ok = g_flash_ok;
   key_input_init(&g_keys);
 
-  proto_apply_cfg(&g_cfg);
+  meter_update_cfg(&g_meter, &g_cfg);
+  st7789_init(g_cfg.lcd_rotation, g_cfg.lcd_invert, g_cfg.lcd_bgr);
+  ui_boot_play(g_cfg.backlight_pct, read_keys_raw);
+  g_prev_lcd_rot = g_cfg.lcd_rotation;
+  g_prev_lcd_inv = g_cfg.lcd_invert;
+  g_prev_lcd_bgr = g_cfg.lcd_bgr;
+  ui_frme_init();
+  st7789_set_backlight(g_cfg.backlight_pct);
 
   (void)ina226_init(&hi2c1);
   meter_init(&g_meter, &g_cfg);

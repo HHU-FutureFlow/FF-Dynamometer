@@ -85,6 +85,8 @@ set(APP_SRCS
     App/Src/lm75bd.c
     App/Src/meter_engine.c
     App/Src/st7789.c
+    App/Src/ui_boot.c
+    App/Src/ui_boot_logos.c
     App/Src/ui_fonts.c
     App/Src/ui_frme.c
     App/Src/usb_proto.c

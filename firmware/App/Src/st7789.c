@@ -1,6 +1,8 @@
 #include "st7789.h"
 #include "board_pins.h"
 #include "stm32f1xx_hal.h"
+#include <stdbool.h>
+#include <stddef.h>
 
 #define LCD_COL_START 0U
 #define LCD_ROW_START 34U
@@ -217,6 +219,72 @@ void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,
     for (uint8_t px = 0U; px < w; px++) {
       uint8_t bit = (uint8_t)(row[px >> 3U] & (0x80U >> (px & 7U)));
       spi_tx_u16(bit ? fg : bg);
+    }
+  }
+  CS_HIGH();
+}
+
+void st7789_draw_rle_2bpp_fx(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                             const uint8_t *rle, uint32_t rle_len,
+                             const uint16_t pal[4],
+                             uint16_t clip_x1,
+                             uint16_t hi_x0, uint16_t hi_x1,
+                             const uint16_t hi_pal[4]) {
+  if (!rle || !pal || w == 0U || h == 0U) return;
+  set_window(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U));
+
+  uint32_t total = (uint32_t)w * (uint32_t)h;
+  uint32_t px_idx = 0U;
+  uint16_t cx = 0U;
+  uint16_t bg = pal[0];
+  bool use_hi = (hi_pal != NULL && hi_x1 > hi_x0);
+
+  DC_DATA();
+  CS_LOW();
+  for (uint32_t i = 0U; i < rle_len && px_idx < total; i++) {
+    uint8_t code = rle[i];
+    uint8_t lvl = (uint8_t)(code >> 6U);
+    uint8_t cnt = (uint8_t)((code & 0x3FU) + 1U);
+    uint16_t c_norm = pal[lvl];
+    uint16_t c_hi = use_hi ? hi_pal[lvl] : c_norm;
+    while (cnt-- > 0U && px_idx < total) {
+      uint16_t c = bg;
+      if (cx < clip_x1) {
+        c = (use_hi && cx >= hi_x0 && cx < hi_x1) ? c_hi : c_norm;
+      }
+      spi_tx_u16(c);
+      px_idx++;
+      cx++;
+      if (cx >= w) cx = 0U;
+    }
+  }
+  CS_HIGH();
+}
+
+void st7789_draw_tagged_rle_2bpp(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                                 const uint8_t *rle, uint32_t rle_len,
+                                 const uint16_t pal_a[4],
+                                 const uint16_t pal_b[4]) {
+  if (!rle || !pal_a || !pal_b || w == 0U || h == 0U) return;
+  set_window(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U));
+
+  uint32_t total = (uint32_t)w * (uint32_t)h;
+  uint32_t px_idx = 0U;
+
+  DC_DATA();
+  CS_LOW();
+  for (uint32_t i = 0U; i < rle_len && px_idx < total; i++) {
+    uint8_t code = rle[i];
+    uint8_t tag = (uint8_t)(code >> 7U);
+    uint8_t lvl = (uint8_t)((code >> 5U) & 0x03U);
+    uint8_t cnt = (uint8_t)((code & 0x1FU) + 1U);
+    uint16_t c = tag ? pal_b[lvl] : pal_a[lvl];
+    uint8_t hi = (uint8_t)(c >> 8U);
+    uint8_t lo = (uint8_t)(c & 0xFFU);
+    while (cnt-- > 0U && px_idx < total) {
+      spi_tx_byte(hi);
+      spi_tx_byte(lo);
+      px_idx++;
     }
   }
   CS_HIGH();
