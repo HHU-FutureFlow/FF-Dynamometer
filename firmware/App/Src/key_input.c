@@ -32,6 +32,21 @@ KeyEvent_t key_input_step(KeyInput_t *k, uint8_t raw_mask, uint32_t dt_ms) {
   uint8_t cur = k->debounced;
   KeyEvent_t evt = KEY_EVT_NONE;
 
+  /* Ignore keys already asserted at power-on until fully released once
+   * (prevents stuck/floating/miswired pins from firing COMBO_LONG after 1s). */
+  if (!k->boot_checked) {
+    k->boot_checked = true;
+    if (m != 0U) {
+      k->boot_guard = true;
+    }
+  }
+  if (k->boot_guard) {
+    if (cur == 0U && m == 0U) {
+      k->boot_guard = false;
+    }
+    return KEY_EVT_NONE;
+  }
+
   /* 2. Combo handling: once both keys are down, suppress single-key events until full release */
   if (cur == (KEY_MASK_1 | KEY_MASK_2)) {
     if (!k->combo_active) {

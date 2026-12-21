@@ -352,10 +352,10 @@ static void MX_GPIO_Init(void) {
   gi.Speed = GPIO_SPEED_FREQ_HIGH;
   HAL_GPIO_Init(FLASH_CS_PORT, &gi);
 
-  /* KEY1 (PB0), KEY2 (PB1): external 10k pull-ups on board */
+  /* KEY1 (PB0), KEY2 (PB1): active-LOW; enable internal pull-up in addition to external 10k R1/R2 */
   gi.Pin = KEY1_PIN | KEY2_PIN;
   gi.Mode = GPIO_MODE_INPUT;
-  gi.Pull = GPIO_NOPULL;
+  gi.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOB, &gi);
 }
 

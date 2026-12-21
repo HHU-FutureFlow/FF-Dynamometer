@@ -42,5 +42,12 @@ int main(void) {
   TEST_ASSERT_EQ_U32(hold_for(&k, KEY_MASK_2, 80U), KEY_EVT_NONE);
   TEST_ASSERT_EQ_U32(hold_for(&k, 0U, 40U), KEY_EVT_KEY2_SHORT);
 
+  /* 7. Stuck-at-boot combo must NOT fire COMBO_LONG until released once */
+  key_input_init(&k);
+  TEST_ASSERT_EQ_U32(hold_for(&k, KEY_MASK_1 | KEY_MASK_2, 1500U), KEY_EVT_NONE);
+  TEST_ASSERT_EQ_U32(hold_for(&k, 0U, 40U), KEY_EVT_NONE);
+  TEST_ASSERT_EQ_U32(hold_for(&k, KEY_MASK_1, 80U), KEY_EVT_NONE);
+  TEST_ASSERT_EQ_U32(hold_for(&k, 0U, 40U), KEY_EVT_KEY1_SHORT);
+
   TEST_SUMMARY("test_key_input");
 }

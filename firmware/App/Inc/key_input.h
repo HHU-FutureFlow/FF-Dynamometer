@@ -32,6 +32,9 @@ typedef struct {
   bool     combo_active;
   bool     combo_fired;
   uint16_t combo_ms;
+
+  bool     boot_checked;
+  bool     boot_guard;
 } KeyInput_t;
 
 void key_input_init(KeyInput_t *k);

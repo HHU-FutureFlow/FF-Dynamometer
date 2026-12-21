@@ -7,15 +7,34 @@ FONT_BOLD = r"C:\Windows\Fonts\consolab.ttf"
 FONT_SANS = r"C:\Windows\Fonts\segoeuib.ttf"
 
 
-def rasterize_glyph(font, ch: str, w: int, h: int, y_off: int = 0) -> bytes:
-    img = Image.new("L", (w, h), 0)
-    draw = ImageDraw.Draw(img)
-    bbox = draw.textbbox((0, 0), ch, font=font)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    x = (w - tw) // 2 - bbox[0]
-    y = (h - th) // 2 - bbox[1] + y_off
-    draw.text((x, y), ch, fill=255, font=font)
+def rasterize_glyph(font, ch: str, w: int, h: int, y_off: int = 0, fit_horiz: bool = False) -> bytes:
+    if fit_horiz and ch != " ":
+        tmp = Image.new("L", (w * 3, h), 0)
+        tdraw = ImageDraw.Draw(tmp)
+        bbox = tdraw.textbbox((0, 0), ch, font=font)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        tx = (tmp.width - tw) // 2 - bbox[0]
+        ty = (h - th) // 2 - bbox[1] + y_off
+        tdraw.text((tx, ty), ch, fill=255, font=font)
+        bx0, _, bx1, _ = tdraw.textbbox((tx, ty), ch, font=font)
+        max_w = max(1, w - 1)
+        if bx1 - bx0 > max_w:
+            strip = tmp.crop((bx0, 0, bx1, h)).resize((max_w, h), Image.BILINEAR)
+            img = Image.new("L", (w, h), 0)
+            img.paste(strip, ((w - max_w) // 2, 0))
+        else:
+            ox = (bx0 + bx1 - w) // 2
+            img = tmp.crop((ox, 0, ox + w, h))
+    else:
+        img = Image.new("L", (w, h), 0)
+        draw = ImageDraw.Draw(img)
+        bbox = draw.textbbox((0, 0), ch, font=font)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        x = (w - tw) // 2 - bbox[0]
+        y = (h - th) // 2 - bbox[1] + y_off
+        draw.text((x, y), ch, fill=255, font=font)
 
     row_bytes = (w + 7) // 8
     out = bytearray()
@@ -44,7 +63,7 @@ def main() -> None:
     med_chars = [chr(c) for c in range(32, 127)]
 
     big_data = [rasterize_glyph(f_big, c, 20, 28) for c in big_chars]
-    cap_data = [rasterize_glyph(f_cap, c, 12, 20) for c in cap_chars]
+    cap_data = [rasterize_glyph(f_cap, c, 12, 20, fit_horiz=True) for c in cap_chars]
     med_data = [rasterize_glyph(f_med, c, 7, 14) for c in med_chars]
 
     with open(h_path, "w", encoding="utf-8", newline="\n") as fh:
