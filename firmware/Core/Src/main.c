@@ -56,6 +56,7 @@ static uint8_t g_prev_lcd_bgr = 0xFFU;
 
 static void proto_apply_cfg(const DeviceConfig_t *cfg) {
   meter_update_cfg(&g_meter, cfg);
+  ui_frme_set_anim_cfg(cfg->ui_anim_flags, cfg->anim_speed);
   if (cfg->lcd_rotation != g_prev_lcd_rot || cfg->lcd_invert != g_prev_lcd_inv ||
       cfg->lcd_bgr != g_prev_lcd_bgr) {
     g_prev_lcd_rot = cfg->lcd_rotation;
@@ -242,11 +243,12 @@ int main(void) {
   meter_update_cfg(&g_meter, &g_cfg);
   st7789_init(g_cfg.lcd_rotation, g_cfg.lcd_invert, g_cfg.lcd_bgr);
   if (!g_cfg.boot_anim_disable) {
-    ui_boot_play(g_cfg.backlight_pct, read_keys_raw);
+    ui_boot_play_cfg(g_cfg.backlight_pct, &g_cfg, read_keys_raw);
   }
   g_prev_lcd_rot = g_cfg.lcd_rotation;
   g_prev_lcd_inv = g_cfg.lcd_invert;
   g_prev_lcd_bgr = g_cfg.lcd_bgr;
+  ui_frme_set_anim_cfg(g_cfg.ui_anim_flags, g_cfg.anim_speed);
   ui_frme_init();
   st7789_set_backlight(g_cfg.backlight_pct);
 

@@ -28,6 +28,21 @@
 /* Snap threshold: 0.75 px in Q8 */
 #define ASTRA_SNAP_Q8       192
 
+/**
+ * @brief Scale an easing gain according to ANIM_SPEED_* preset (0=normal, 1=fast, 2=slow).
+ */
+static inline uint8_t astra_scale_gain(uint8_t base_gain, uint8_t speed_mode) {
+  if (speed_mode == 1U) {
+    uint32_t g = ((uint32_t)base_gain * 3U + 1U) / 2U;
+    return (g > 220U) ? 220U : (uint8_t)g;
+  }
+  if (speed_mode == 2U) {
+    uint32_t g = ((uint32_t)base_gain * 2U + 1U) / 3U;
+    return (g < 24U) ? 24U : (uint8_t)g;
+  }
+  return base_gain;
+}
+
 static inline int32_t astra_round_q8(int32_t q8) {
   return (q8 >= 0) ? ((q8 + 128) >> ASTRA_Q8_SHIFT)
                    : -(((-q8) + 128) >> ASTRA_Q8_SHIFT);

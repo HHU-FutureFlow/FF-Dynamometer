@@ -10,6 +10,10 @@ int main(void) {
   TEST_ASSERT_EQ_U32((uint32_t)sizeof(HistRecord_t), 16U);
 
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(OtaHeader_t, header_crc32), 20U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, boot_anim_flags), 47U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, ui_anim_flags), 48U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, anim_speed), 49U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, boot_anim_hold), 50U);
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, crc32), 60U);
 
   const uint8_t msg[] = "123456789";

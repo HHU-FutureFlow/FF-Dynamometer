@@ -350,6 +350,17 @@ typedef struct {
 } UiAnim_t;
 
 static UiAnim_t g_anim;
+static uint8_t  g_ui_anim_flags = 0U;
+static uint8_t  g_anim_speed = ANIM_SPEED_NORMAL;
+
+static inline bool anim_enabled(uint8_t dis_bit) {
+  if ((g_ui_anim_flags & UI_ANIM_DIS_ALL) != 0U) return false;
+  return (g_ui_anim_flags & dis_bit) == 0U;
+}
+
+static inline uint8_t anim_gain(uint8_t base_gain) {
+  return astra_scale_gain(base_gain, g_anim_speed);
+}
 
 #define SET_ROW_X       8U
 #define SET_ROW_W       295U
@@ -370,6 +381,23 @@ static UiAnim_t g_anim;
 #define PIP_ACTIVE_W    12U
 #define PIP_DOT_W       5U
 #define PIP_STEP        9U
+
+void ui_frme_set_anim_cfg(uint8_t ui_anim_flags, uint8_t anim_speed) {
+  g_ui_anim_flags = ui_anim_flags;
+  g_anim_speed = (anim_speed <= ANIM_SPEED_SLOW) ? anim_speed : ANIM_SPEED_NORMAL;
+  if (!anim_enabled(UI_ANIM_DIS_PIPS) && g_active_page < UI_PAGE_COUNT) {
+    g_anim.pip_x_q8 = ASTRA_Q8((int32_t)(uint8_t)g_active_page * (int32_t)PIP_STEP);
+    g_anim.pip_w_q8 = ASTRA_Q8(PIP_ACTIVE_W);
+  }
+  if (!anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.unfold_q8 = ASTRA_Q8(152);
+    g_anim.ret_len_q8 = ASTRA_Q8(7);
+  }
+  if (!anim_enabled(UI_ANIM_DIS_SLIDE)) {
+    g_anim.sub_y_q8 = 0;
+    g_anim.sub_line_hw_q8 = 0;
+  }
+}
 
 static void wave_ring_push(WaveRing_t *r, const WaveSample_t *s) {
   r->buf[r->head] = *s;
@@ -692,8 +720,13 @@ static void draw_page_pips_anim_step(UiPage_t active) {
   if (stretch > ASTRA_Q8(8)) stretch = ASTRA_Q8(8);
   int32_t trg_w = ASTRA_Q8((int32_t)PIP_ACTIVE_W) + stretch;
 
-  (void)astra_ease_step(&g_anim.pip_x_q8, trg_x, ASTRA_GAIN_FAST);
-  (void)astra_ease_step(&g_anim.pip_w_q8, trg_w, ASTRA_GAIN_FAST);
+  if (!anim_enabled(UI_ANIM_DIS_PIPS)) {
+    g_anim.pip_x_q8 = trg_x;
+    g_anim.pip_w_q8 = ASTRA_Q8((int32_t)PIP_ACTIVE_W);
+  } else {
+    (void)astra_ease_step(&g_anim.pip_x_q8, trg_x, anim_gain(ASTRA_GAIN_FAST));
+    (void)astra_ease_step(&g_anim.pip_w_q8, trg_w, anim_gain(ASTRA_GAIN_FAST));
+  }
 
   int16_t px = (int16_t)astra_round_q8(g_anim.pip_x_q8);
   int16_t pw = (int16_t)astra_round_q8(g_anim.pip_w_q8);
@@ -718,7 +751,11 @@ static void astra_exit_wipe(void) {
 
 /* Draw expanding center divider line (Astra tileBar unfold) */
 static void draw_center_divider_step(uint16_t y, uint16_t col) {
-  (void)astra_ease_step(&g_anim.unfold_q8, ASTRA_Q8(152), ASTRA_GAIN_FAST);
+  if (!anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.unfold_q8 = ASTRA_Q8(152);
+  } else {
+    (void)astra_ease_step(&g_anim.unfold_q8, ASTRA_Q8(152), anim_gain(ASTRA_GAIN_FAST));
+  }
   int16_t hw = (int16_t)astra_round_q8(g_anim.unfold_q8);
   if (hw < 0) hw = 0;
   if (hw > 152) hw = 152;
@@ -834,7 +871,13 @@ static void toast_sync_and_step(const UiState_t *st, UiPage_t page, bool force_d
   if (!g_anim.toast_visible) return;
 
   int32_t trg = g_anim.toast_closing ? ASTRA_Q8(TOAST_Y_HIDDEN) : ASTRA_Q8(TOAST_Y_SHOWN);
-  bool moved = astra_ease_step(&g_anim.toast_y_q8, trg, ASTRA_GAIN_FAST);
+  bool moved;
+  if (!anim_enabled(UI_ANIM_DIS_TOAST)) {
+    moved = (g_anim.toast_y_q8 != trg);
+    g_anim.toast_y_q8 = trg;
+  } else {
+    moved = astra_ease_step(&g_anim.toast_y_q8, trg, anim_gain(ASTRA_GAIN_FAST));
+  }
   int16_t cur_y = (int16_t)astra_round_q8(g_anim.toast_y_q8);
 
   if (moved || force_draw) {
@@ -971,10 +1014,19 @@ static void draw_main_chrome(void) {
   st7789_draw_round_rect(252U, 83U, 60U, 34U, 7U, COLOR_TILE_EDGE, COLOR_TILE_FILL);
 
   /* Divider starts from center and unfolds outward via animation tick */
-  g_anim.unfold_q8 = 0;
-  g_anim.unfold_prev_hw = 0;
-  g_anim.ret_len_q8 = ASTRA_Q8(0);
-  g_anim.ret_prev_len = 0;
+  if (anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.unfold_q8 = 0;
+    g_anim.unfold_prev_hw = 0;
+    g_anim.ret_len_q8 = ASTRA_Q8(0);
+    g_anim.ret_prev_len = 0;
+  } else {
+    g_anim.unfold_q8 = ASTRA_Q8(152);
+    g_anim.unfold_prev_hw = 152;
+    g_anim.ret_len_q8 = ASTRA_Q8(7);
+    g_anim.ret_prev_len = 7;
+    st7789_fill_rect(8U, 130U, 304U, 1U, COLOR_TILE_EDGE);
+    draw_corner_brackets(249U, 2U, 66U, 118U, 7U, COLOR_CYAN);
+  }
   st7789_fill_rect(78U, 135U, 1U, 30U, COLOR_TILE_EDGE);
   st7789_fill_rect(198U, 135U, 1U, 30U, COLOR_TILE_EDGE);
   st7789_fill_rect(250U, 135U, 1U, 30U, COLOR_TILE_EDGE);
@@ -1002,10 +1054,10 @@ static void draw_main_chrome(void) {
 
 static void draw_main_vp_bar_anim(uint8_t vp_pct, bool force) {
   int32_t trg_px = ASTRA_Q8((int32_t)(((uint32_t)304U * (uint32_t)vp_pct) / 100U));
-  if (force && g_anim.vp_prev_px < 0) {
+  if (!anim_enabled(UI_ANIM_DIS_BARS) || (force && g_anim.vp_prev_px < 0)) {
     g_anim.vp_px_q8 = trg_px;
   } else {
-    (void)astra_ease_step(&g_anim.vp_px_q8, trg_px, ASTRA_GAIN_BAR);
+    (void)astra_ease_step(&g_anim.vp_px_q8, trg_px, anim_gain(ASTRA_GAIN_BAR));
   }
   int16_t cur_px = (int16_t)astra_round_q8(g_anim.vp_px_q8);
   if (cur_px < 0) cur_px = 0;
@@ -1175,7 +1227,7 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   if (sub_changed) {
     bool is_init = (g_anim.prev_main_sub == 0xFFU);
     g_anim.prev_main_sub = (uint8_t)st->main_sub;
-    if (!is_init) {
+    if (!is_init && anim_enabled(UI_ANIM_DIS_SLIDE)) {
       /* Astra Tile text slide-up + expanding accent underline */
       g_anim.sub_y_q8 = ASTRA_Q8(16);
       g_anim.sub_prev_y = 16;
@@ -1250,10 +1302,19 @@ static void draw_stats_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 4U, 58U, 20U, 5U, COLOR_CYAN, COLOR_NAVY_FILL);
   draw_med_centered(8U, 4U, 58U, 20U, "STATS", COLOR_CYAN, COLOR_NAVY_FILL);
-  g_anim.unfold_q8 = 0;
-  g_anim.unfold_prev_hw = 0;
-  g_anim.ret_len_q8 = 0;
-  g_anim.ret_prev_len = 0;
+  if (anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.unfold_q8 = 0;
+    g_anim.unfold_prev_hw = 0;
+    g_anim.ret_len_q8 = 0;
+    g_anim.ret_prev_len = 0;
+  } else {
+    g_anim.unfold_q8 = ASTRA_Q8(152);
+    g_anim.unfold_prev_hw = 152;
+    g_anim.ret_len_q8 = ASTRA_Q8(7);
+    g_anim.ret_prev_len = 7;
+    st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
+    draw_corner_brackets(6U, 29U, 308U, 91U, 7U, COLOR_CYAN);
+  }
 
   draw_stat_card_chrome(8U, 31U, "V MAX", COLOR_ORANGE);
   draw_stat_card_chrome(111U, 31U, "I MAX", COLOR_GREEN);
@@ -1429,8 +1490,14 @@ static inline uint32_t wave_ring_at(const WaveRing_t *ring, uint8_t logical_idx,
 static void draw_wave_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 28U, 304U, 118U, 6U, COLOR_TILE_EDGE, COLOR_BLACK);
-  g_anim.ret_len_q8 = 0;
-  g_anim.ret_prev_len = 0;
+  if (anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.ret_len_q8 = 0;
+    g_anim.ret_prev_len = 0;
+  } else {
+    g_anim.ret_len_q8 = ASTRA_Q8(7);
+    g_anim.ret_prev_len = 7;
+    draw_corner_brackets(6U, 26U, 308U, 122U, 7U, COLOR_CYAN);
+  }
   draw_page_pips_at(8U, 159U, (int16_t)astra_round_q8(g_anim.pip_x_q8),
                     (int16_t)astra_round_q8(g_anim.pip_w_q8));
   g_anim.pip_prev_x = (int16_t)astra_round_q8(g_anim.pip_x_q8);
@@ -1853,14 +1920,25 @@ static void draw_set_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 4U, 58U, 20U, 5U, COLOR_CYAN, COLOR_NAVY_FILL);
   draw_med_centered(8U, 4U, 58U, 20U, "SETUP", COLOR_CYAN, COLOR_NAVY_FILL);
-  g_anim.unfold_q8 = 0;
-  g_anim.unfold_prev_hw = 0;
+  if (anim_enabled(UI_ANIM_DIS_CHROME)) {
+    g_anim.unfold_q8 = 0;
+    g_anim.unfold_prev_hw = 0;
+  } else {
+    g_anim.unfold_q8 = ASTRA_Q8(152);
+    g_anim.unfold_prev_hw = 152;
+    st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
+  }
 
   /* Astra List entrance: scrollbar slides in from right, thumb grows from 0, rows unfold */
   g_anim.set_hl_y_q8 = ASTRA_Q8(SET_ROW_Y0);
   g_anim.set_hl_prev_y = -1;
-  g_anim.set_scr_x_q8 = ASTRA_Q8(318);
-  g_anim.set_scr_h_q8 = 0;
+  if (anim_enabled(UI_ANIM_DIS_LIST)) {
+    g_anim.set_scr_x_q8 = ASTRA_Q8(318);
+    g_anim.set_scr_h_q8 = 0;
+  } else {
+    g_anim.set_scr_x_q8 = ASTRA_Q8(SET_SCR_X_TRG);
+    g_anim.set_scr_h_q8 = ASTRA_Q8(SET_LIST_H / UI_SET_COUNT);
+  }
   g_anim.set_scr_prev_x = -1;
   g_anim.set_scr_prev_h = -1;
   g_anim.set_bl_px_q8 = 0;
@@ -1914,7 +1992,9 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   bool first_entry = (g_prev_set_item == 0xFFU);
   if (first_entry) {
     g_anim.set_hl_y_q8 = ASTRA_Q8((int32_t)(SET_ROW_Y0 + (uint16_t)st->set_item * SET_ROW_PITCH));
-    g_anim.set_bl_px_q8 = 0;
+    g_anim.set_bl_px_q8 = anim_enabled(UI_ANIM_DIS_BARS)
+                              ? 0
+                              : ASTRA_Q8((int32_t)(((uint32_t)SET_BL_BAR_W * (uint32_t)cfg->backlight_pct) / 100U));
   }
 
   int16_t hl_y0 = (int16_t)astra_round_q8(g_anim.set_hl_y_q8);
@@ -1923,11 +2003,42 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   if (bl_px < 0) bl_px = 0;
 
   if (first_entry) {
-    /* Reveal first row immediately; anim_tick cascades the remaining rows smoothly */
-    draw_set_row_data(0U, cfg, st, hl_y0, hl_y1, bl_px);
-    g_anim.set_unfold_row = 1U;
+    if (anim_enabled(UI_ANIM_DIS_LIST)) {
+      /* Reveal first row immediately; anim_tick cascades the remaining rows smoothly */
+      draw_set_row_data(0U, cfg, st, hl_y0, hl_y1, bl_px);
+      g_anim.set_unfold_row = 1U;
+    } else {
+      for (uint8_t r = 0U; r < UI_SET_COUNT; r++) {
+        draw_set_row_data(r, cfg, st, hl_y0, hl_y1, bl_px);
+      }
+      g_anim.set_unfold_row = UI_SET_COUNT;
+      int32_t scr_h = (int32_t)(((uint32_t)((uint8_t)st->set_item + 1U) * SET_LIST_H) / UI_SET_COUNT);
+      g_anim.set_scr_x_q8 = ASTRA_Q8(SET_SCR_X_TRG);
+      g_anim.set_scr_h_q8 = ASTRA_Q8(scr_h);
+      draw_set_scrollbar(SET_SCR_X_TRG, (int16_t)scr_h);
+    }
     g_anim.set_hl_prev_y = hl_y0;
   } else {
+    /* Snap selector & scrollbar immediately when list animation is disabled */
+    if (!anim_enabled(UI_ANIM_DIS_LIST)) {
+      int16_t old_hl_y = g_anim.set_hl_prev_y;
+      hl_y0 = (int16_t)(SET_ROW_Y0 + (uint16_t)st->set_item * SET_ROW_PITCH);
+      hl_y1 = (int16_t)(hl_y0 + SET_ROW_H);
+      g_anim.set_hl_y_q8 = ASTRA_Q8(hl_y0);
+      if (hl_y0 != old_hl_y) {
+        for (uint8_t r = 0U; r < g_anim.set_unfold_row; r++) {
+          draw_set_row_data(r, cfg, st, hl_y0, hl_y1, bl_px);
+        }
+        g_anim.set_hl_prev_y = hl_y0;
+        int32_t scr_h = (int32_t)(((uint32_t)((uint8_t)st->set_item + 1U) * SET_LIST_H) / UI_SET_COUNT);
+        g_anim.set_scr_h_q8 = ASTRA_Q8(scr_h);
+        draw_set_scrollbar(SET_SCR_X_TRG, (int16_t)scr_h);
+      }
+    }
+    if (!anim_enabled(UI_ANIM_DIS_BARS)) {
+      g_anim.set_bl_px_q8 = ASTRA_Q8((int32_t)(((uint32_t)SET_BL_BAR_W * (uint32_t)cfg->backlight_pct) / 100U));
+      bl_px = (int16_t)astra_round_q8(g_anim.set_bl_px_q8);
+    }
     /* Redraw revealed rows whose data changed */
     for (uint8_t r = 0U; r < g_anim.set_unfold_row; r++) {
       bool redraw = false;
@@ -2006,7 +2117,7 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     draw_center_divider_step(130U, COLOR_TILE_EDGE);
 
     /* Subtle cyan corner bracket unfold on status tiles column */
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), ASTRA_GAIN_MED);
+    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
     int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
     if (rlen != g_anim.ret_prev_len && rlen > 0) {
       draw_corner_brackets(249U, 2U, 66U, 118U, (uint8_t)rlen, COLOR_CYAN);
@@ -2018,8 +2129,8 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     }
 
     /* Smooth bottom-middle text slide-up + fading accent underline */
-    bool sub_moved = astra_ease_step(&g_anim.sub_y_q8, 0, ASTRA_GAIN_FAST);
-    bool line_moved = astra_ease_step(&g_anim.sub_line_hw_q8, 0, ASTRA_GAIN_MED);
+    bool sub_moved = astra_ease_step(&g_anim.sub_y_q8, 0, anim_gain(ASTRA_GAIN_FAST));
+    bool line_moved = astra_ease_step(&g_anim.sub_line_hw_q8, 0, anim_gain(ASTRA_GAIN_MED));
     if (sub_moved || line_moved) {
       int16_t sy = (int16_t)astra_round_q8(g_anim.sub_y_q8);
       int16_t shw = (int16_t)astra_round_q8(g_anim.sub_line_hw_q8);
@@ -2031,7 +2142,7 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     }
   } else if (g_active_page == UI_PAGE_STATS) {
     draw_center_divider_step(27U, COLOR_TILE_EDGE);
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), ASTRA_GAIN_MED);
+    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
     int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
     if (rlen != g_anim.ret_prev_len && rlen > 0) {
       draw_corner_brackets(6U, 29U, 308U, 91U, (uint8_t)rlen, COLOR_CYAN);
@@ -2039,7 +2150,7 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     }
   } else if (g_active_page == UI_PAGE_WAVE) {
     g_anim.unfold_q8 = ASTRA_Q8(152);
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), ASTRA_GAIN_MED);
+    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
     int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
     if (rlen != g_anim.ret_prev_len && rlen > 0) {
       draw_corner_brackets(6U, 26U, 308U, 122U, (uint8_t)rlen, COLOR_CYAN);
@@ -2050,8 +2161,17 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
 
     /* Right scrollbar slides in from edge & thumb grows to selected index */
     int32_t scr_h_trg = ASTRA_Q8((int32_t)(((uint32_t)((uint8_t)st->set_item + 1U) * SET_LIST_H) / UI_SET_COUNT));
-    bool sx_moved = astra_ease_step(&g_anim.set_scr_x_q8, ASTRA_Q8(SET_SCR_X_TRG), ASTRA_GAIN_FAST);
-    bool sh_moved = astra_ease_step(&g_anim.set_scr_h_q8, scr_h_trg, ASTRA_GAIN_SELECTOR);
+    bool sx_moved;
+    bool sh_moved;
+    if (!anim_enabled(UI_ANIM_DIS_LIST)) {
+      sx_moved = (g_anim.set_scr_x_q8 != ASTRA_Q8(SET_SCR_X_TRG));
+      sh_moved = (g_anim.set_scr_h_q8 != scr_h_trg);
+      g_anim.set_scr_x_q8 = ASTRA_Q8(SET_SCR_X_TRG);
+      g_anim.set_scr_h_q8 = scr_h_trg;
+    } else {
+      sx_moved = astra_ease_step(&g_anim.set_scr_x_q8, ASTRA_Q8(SET_SCR_X_TRG), anim_gain(ASTRA_GAIN_FAST));
+      sh_moved = astra_ease_step(&g_anim.set_scr_h_q8, scr_h_trg, anim_gain(ASTRA_GAIN_SELECTOR));
+    }
     if (sx_moved || sh_moved || g_anim.set_scr_prev_x < 0) {
       draw_set_scrollbar((int16_t)astra_round_q8(g_anim.set_scr_x_q8),
                          (int16_t)astra_round_q8(g_anim.set_scr_h_q8));
@@ -2060,13 +2180,23 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     /* Sliding selector highlight band */
     int32_t hl_trg = ASTRA_Q8((int32_t)(SET_ROW_Y0 + (uint16_t)st->set_item * SET_ROW_PITCH));
     int16_t old_hl_y = g_anim.set_hl_prev_y;
-    (void)astra_ease_step(&g_anim.set_hl_y_q8, hl_trg, ASTRA_GAIN_SELECTOR);
+    if (!anim_enabled(UI_ANIM_DIS_LIST)) {
+      g_anim.set_hl_y_q8 = hl_trg;
+    } else {
+      (void)astra_ease_step(&g_anim.set_hl_y_q8, hl_trg, anim_gain(ASTRA_GAIN_SELECTOR));
+    }
     int16_t cur_hl_y = (int16_t)astra_round_q8(g_anim.set_hl_y_q8);
     int16_t cur_hl_y1 = (int16_t)(cur_hl_y + SET_ROW_H);
 
     /* Eased backlight slider bar */
     int32_t bl_trg = ASTRA_Q8((int32_t)(((uint32_t)SET_BL_BAR_W * (uint32_t)cfg->backlight_pct) / 100U));
-    bool bl_moved = astra_ease_step(&g_anim.set_bl_px_q8, bl_trg, ASTRA_GAIN_BAR);
+    bool bl_moved;
+    if (!anim_enabled(UI_ANIM_DIS_BARS)) {
+      bl_moved = (g_anim.set_bl_px_q8 != bl_trg);
+      g_anim.set_bl_px_q8 = bl_trg;
+    } else {
+      bl_moved = astra_ease_step(&g_anim.set_bl_px_q8, bl_trg, anim_gain(ASTRA_GAIN_BAR));
+    }
     int16_t bl_px = (int16_t)astra_round_q8(g_anim.set_bl_px_q8);
 
     /* Cascade unfold remaining rows cleanly (up to 2 rows per 33ms tick for snappy feel) */
@@ -2134,8 +2264,14 @@ void ui_frme_render_state(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg
   if (st->page != g_active_page) {
     bool is_switch = (g_active_page != (UiPage_t)0xFFU);
     if (is_switch) {
-      /* Fast Astra dithered shutter exit wipe */
-      astra_exit_wipe();
+      if (anim_enabled(UI_ANIM_DIS_WIPE)) {
+        /* Fast Astra dithered shutter exit wipe */
+        astra_exit_wipe();
+      }
+      if (!anim_enabled(UI_ANIM_DIS_PIPS)) {
+        g_anim.pip_x_q8 = ASTRA_Q8((int32_t)(uint8_t)st->page * (int32_t)PIP_STEP);
+        g_anim.pip_w_q8 = ASTRA_Q8(PIP_ACTIVE_W);
+      }
     } else {
       g_anim.pip_x_q8 = ASTRA_Q8((int32_t)(uint8_t)st->page * (int32_t)PIP_STEP);
       g_anim.pip_w_q8 = ASTRA_Q8(PIP_ACTIVE_W);

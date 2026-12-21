@@ -87,6 +87,7 @@ void ui_fmt_uptime(uint32_t seconds, char out[12]);
 
 #ifndef UI_HOST_TEST
 void ui_frme_init(void);
+void ui_frme_set_anim_cfg(uint8_t ui_anim_flags, uint8_t anim_speed);
 void ui_frme_invalidate(void);
 void ui_frme_wave_push(const MeterSnapshot_t *snap);
 void ui_frme_wave_clear(void);

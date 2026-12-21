@@ -69,9 +69,17 @@ int main(void) {
   TEST_ASSERT_EQ_I32(cfg.otp_01c, 600);
   TEST_ASSERT_EQ_U32(cfg.lcd_invert, 1U);
   TEST_ASSERT_EQ_U32(cfg.boot_anim_disable, 0U);
+  TEST_ASSERT_EQ_U32(cfg.boot_anim_flags, 0U);
+  TEST_ASSERT_EQ_U32(cfg.ui_anim_flags, 0U);
+  TEST_ASSERT_EQ_U32(cfg.anim_speed, ANIM_SPEED_NORMAL);
+  TEST_ASSERT_EQ_U32(cfg.boot_anim_hold, BOOT_HOLD_NORMAL);
 
   cfg.backlight_pct = 75U;
   cfg.boot_anim_disable = 1U;
+  cfg.boot_anim_flags = BOOT_ANIM_DIS_STARS | BOOT_ANIM_DIS_SHIMMER;
+  cfg.ui_anim_flags = UI_ANIM_DIS_WIPE | UI_ANIM_DIS_TOAST;
+  cfg.anim_speed = ANIM_SPEED_FAST;
+  cfg.boot_anim_hold = BOOT_HOLD_SHORT;
   TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
   while (sim_is_busy()) {}
   uint32_t seq1 = cfg.seq;
@@ -85,6 +93,10 @@ int main(void) {
   TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg2), 0);
   TEST_ASSERT_EQ_U32(cfg2.backlight_pct, 42U);
   TEST_ASSERT_EQ_U32(cfg2.boot_anim_disable, 1U);
+  TEST_ASSERT_EQ_U32(cfg2.boot_anim_flags, BOOT_ANIM_DIS_STARS | BOOT_ANIM_DIS_SHIMMER);
+  TEST_ASSERT_EQ_U32(cfg2.ui_anim_flags, UI_ANIM_DIS_WIPE | UI_ANIM_DIS_TOAST);
+  TEST_ASSERT_EQ_U32(cfg2.anim_speed, ANIM_SPEED_FAST);
+  TEST_ASSERT_EQ_U32(cfg2.boot_anim_hold, BOOT_HOLD_SHORT);
 
   /* Corrupt newer sector (B when seq=2) -> must fall back to A (backlight=75) */
   g_w25q[W25Q_CFG_B_ADDR + 10U] ^= 0xFFU;

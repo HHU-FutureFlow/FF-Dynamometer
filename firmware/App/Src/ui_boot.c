@@ -81,11 +81,13 @@ static uint16_t star_twinkle_color(uint8_t tick, uint8_t phase, uint8_t master_a
 }
 
 static void stars_step_and_draw(BootStar_t stars[BOOT_STAR_COUNT],
-                                bool exiting, uint8_t tick, uint8_t alpha) {
+                                bool enabled, bool exiting, uint8_t tick,
+                                uint8_t alpha, uint8_t gain_fast, uint8_t gain_star) {
+  if (!enabled) return;
   for (uint8_t i = 0U; i < BOOT_STAR_COUNT; i++) {
     BootStar_t *s = &stars[i];
     int32_t trg = exiting ? ASTRA_Q8(-6) : ASTRA_Q8(s->y_trg);
-    (void)astra_ease_step(&s->y_q8, trg, exiting ? ASTRA_GAIN_FAST : ASTRA_GAIN_STAR);
+    (void)astra_ease_step(&s->y_q8, trg, exiting ? gain_fast : gain_star);
     int16_t cur_y = (int16_t)astra_round_q8(s->y_q8);
     if (cur_y != s->prev_y) {
       draw_star_cross(s->x, s->prev_y, COLOR_BLACK, BOOT_STAR_ARM);
@@ -98,8 +100,9 @@ static void stars_step_and_draw(BootStar_t stars[BOOT_STAR_COUNT],
 }
 
 static bool wait_skip_stars(uint32_t ms, uint8_t (*read_keys)(void),
-                            BootStar_t stars[BOOT_STAR_COUNT],
-                            bool exiting, uint8_t *tick, uint8_t alpha) {
+                            BootStar_t stars[BOOT_STAR_COUNT], bool show_stars,
+                            bool exiting, uint8_t *tick, uint8_t alpha,
+                            uint8_t gain_fast, uint8_t gain_star) {
   uint32_t start = HAL_GetTick();
   uint32_t last_f = start;
   while ((HAL_GetTick() - start) < ms) {
@@ -108,15 +111,36 @@ static bool wait_skip_stars(uint32_t ms, uint8_t (*read_keys)(void),
     if ((now - last_f) >= ASTRA_FRAME_MS) {
       last_f = now;
       (*tick)++;
-      stars_step_and_draw(stars, exiting, *tick, alpha);
+      stars_step_and_draw(stars, show_stars, exiting, *tick, alpha, gain_fast, gain_star);
     }
     HAL_Delay(4U);
   }
   return (read_keys && read_keys() != 0U);
 }
 
+static uint32_t boot_hold_ms(uint32_t base_ms, uint8_t hold_mode) {
+  if (hold_mode == BOOT_HOLD_SHORT) return base_ms / 2U;
+  if (hold_mode == BOOT_HOLD_LONG) return (base_ms * 3U) / 2U;
+  return base_ms;
+}
+
 void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
+  ui_boot_play_cfg(target_bl_pct, NULL, read_keys);
+}
+
+void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,
+                      uint8_t (*read_keys)(void)) {
   if (target_bl_pct < 15U) target_bl_pct = 100U;
+
+  uint8_t flags = cfg ? cfg->boot_anim_flags : 0U;
+  bool show_stars = (flags & BOOT_ANIM_DIS_STARS) == 0U;
+  bool show_curtain = (flags & BOOT_ANIM_DIS_CURTAIN) == 0U;
+  bool show_shimmer = (flags & BOOT_ANIM_DIS_SHIMMER) == 0U;
+  bool show_tf = (flags & BOOT_ANIM_DIS_TF_LOGO) == 0U;
+  uint8_t speed = cfg ? cfg->anim_speed : ANIM_SPEED_NORMAL;
+  uint8_t hold_mode = cfg ? cfg->boot_anim_hold : BOOT_HOLD_NORMAL;
+  uint8_t gain_fast = astra_scale_gain(ASTRA_GAIN_FAST, speed);
+  uint8_t gain_star = astra_scale_gain(ASTRA_GAIN_STAR, speed);
 
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_set_backlight(0U);
@@ -143,25 +167,29 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
   /* ---- Act 0: Astra horizon curtain sweep + stars dropping in ---- */
   int32_t horizon_q8 = ASTRA_Q8(0);
   int16_t prev_hy = -1;
-  for (uint8_t f = 0U; f < 8U; f++) {
-    (void)astra_ease_step(&horizon_q8, ASTRA_Q8((int32_t)LCD_HEIGHT - 1), ASTRA_GAIN_FAST);
-    int16_t hy = (int16_t)astra_round_q8(horizon_q8);
+  if (show_curtain || show_stars) {
+    for (uint8_t f = 0U; f < 8U; f++) {
+      if (show_curtain) {
+        (void)astra_ease_step(&horizon_q8, ASTRA_Q8((int32_t)LCD_HEIGHT - 1), gain_fast);
+        int16_t hy = (int16_t)astra_round_q8(horizon_q8);
+        if (prev_hy >= 0 && prev_hy < (int16_t)LCD_HEIGHT) {
+          st7789_fill_rect(0U, (uint16_t)prev_hy, LCD_WIDTH, 1U, COLOR_BLACK);
+        }
+        if (hy >= 0 && hy < (int16_t)LCD_HEIGHT) {
+          st7789_fill_rect(0U, (uint16_t)hy, LCD_WIDTH, 1U, BOOT_FF_CYAN);
+        }
+        prev_hy = hy;
+      }
+      tick++;
+      stars_step_and_draw(stars, show_stars, false, tick, 200U, gain_fast, gain_star);
+      uint8_t bl = (uint8_t)(((uint32_t)target_bl_pct * (f + 1U)) / 12U);
+      st7789_set_backlight(bl);
+      if (read_keys && read_keys() != 0U) goto done;
+      HAL_Delay(12U);
+    }
     if (prev_hy >= 0 && prev_hy < (int16_t)LCD_HEIGHT) {
       st7789_fill_rect(0U, (uint16_t)prev_hy, LCD_WIDTH, 1U, COLOR_BLACK);
     }
-    if (hy >= 0 && hy < (int16_t)LCD_HEIGHT) {
-      st7789_fill_rect(0U, (uint16_t)hy, LCD_WIDTH, 1U, BOOT_FF_CYAN);
-    }
-    prev_hy = hy;
-    tick++;
-    stars_step_and_draw(stars, false, tick, 200U);
-    uint8_t bl = (uint8_t)(((uint32_t)target_bl_pct * (f + 1U)) / 12U);
-    st7789_set_backlight(bl);
-    if (read_keys && read_keys() != 0U) goto done;
-    HAL_Delay(12U);
-  }
-  if (prev_hy >= 0 && prev_hy < (int16_t)LCD_HEIGHT) {
-    st7789_fill_rect(0U, (uint16_t)prev_hy, LCD_WIDTH, 1U, COLOR_BLACK);
   }
 
   /* ---- Act 1: FUTURE FLOW ---- */
@@ -171,7 +199,7 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     if (s == 12U) {
       clip_q8 = ASTRA_Q8(BOOT_FF_MARK_W);
     } else {
-      (void)astra_ease_step(&clip_q8, ASTRA_Q8(BOOT_FF_MARK_W), ASTRA_GAIN_FAST);
+      (void)astra_ease_step(&clip_q8, ASTRA_Q8(BOOT_FF_MARK_W), gain_fast);
     }
     uint16_t clip_x = (uint16_t)astra_round_q8(clip_q8);
     if (clip_x > BOOT_FF_MARK_W) clip_x = BOOT_FF_MARK_W;
@@ -186,7 +214,7 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
                      (uint16_t)(half_w * 2U), 2U, BOOT_FF_CYAN);
     st7789_set_backlight(bl);
     tick++;
-    stars_step_and_draw(stars, false, tick, 230U);
+    stars_step_and_draw(stars, show_stars, false, tick, 230U, gain_fast, gain_star);
     if (read_keys && read_keys() != 0U) goto done;
   }
   st7789_set_backlight(target_bl_pct);
@@ -201,26 +229,30 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_draw_rle_2bpp_fx(ff_x, ff_word_y, BOOT_FF_WORD_W, BOOT_FF_WORD_H,
                             g_boot_ff_word_rle, g_boot_ff_word_rle_len,
                             pal_word, BOOT_FF_WORD_W, 0U, 0U, NULL);
-    if (wait_skip_stars(25U, read_keys, stars, false, &tick, 255U)) goto done;
+    if (wait_skip_stars(25U, read_keys, stars, show_stars, false, &tick, 255U,
+                        gain_fast, gain_star)) goto done;
   }
 
   /* 1c. Shimmer highlight sweep across the hexagon & waves */
-  for (int16_t sx = -24; sx < (int16_t)BOOT_FF_MARK_W; sx += 24) {
-    uint16_t hx0 = (sx > 0) ? (uint16_t)sx : 0U;
-    uint16_t hx1 = (uint16_t)(sx + 28);
-    if (hx1 > BOOT_FF_MARK_W) hx1 = BOOT_FF_MARK_W;
+  if (show_shimmer) {
+    for (int16_t sx = -24; sx < (int16_t)BOOT_FF_MARK_W; sx += 24) {
+      uint16_t hx0 = (sx > 0) ? (uint16_t)sx : 0U;
+      uint16_t hx1 = (uint16_t)(sx + 28);
+      if (hx1 > BOOT_FF_MARK_W) hx1 = BOOT_FF_MARK_W;
+      st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
+                              g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
+                              pal_ff, BOOT_FF_MARK_W, hx0, hx1, pal_hi);
+      tick++;
+      stars_step_and_draw(stars, show_stars, false, tick, 255U, gain_fast, gain_star);
+      if (read_keys && read_keys() != 0U) goto done;
+    }
     st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
                             g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
-                            pal_ff, BOOT_FF_MARK_W, hx0, hx1, pal_hi);
-    tick++;
-    stars_step_and_draw(stars, false, tick, 255U);
-    if (read_keys && read_keys() != 0U) goto done;
+                            pal_ff, BOOT_FF_MARK_W, 0U, 0U, NULL);
   }
-  st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
-                          g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
-                          pal_ff, BOOT_FF_MARK_W, 0U, 0U, NULL);
 
-  if (wait_skip_stars(340U, read_keys, stars, false, &tick, 255U)) goto done;
+  if (wait_skip_stars(boot_hold_ms(340U, hold_mode), read_keys, stars, show_stars,
+                      false, &tick, 255U, gain_fast, gain_star)) goto done;
 
   /* 1d. Fade out FUTURE FLOW while stars twinkle */
   static const uint8_t fade_out[4] = {180U, 110U, 50U, 0U};
@@ -239,63 +271,72 @@ void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void)) {
     st7789_fill_rect(ff_x, ff_line_y, BOOT_FF_MARK_W, 2U, COLOR_BLACK);
     if (lw > 0U) st7789_fill_rect(lx, ff_line_y, lw, 2U, scale_rgb565(BOOT_FF_CYAN, a));
     tick++;
-    stars_step_and_draw(stars, false, tick, 220U);
+    stars_step_and_draw(stars, show_stars, !show_tf, tick, show_tf ? 220U : a,
+                        gain_fast, gain_star);
     if (read_keys && read_keys() != 0U) goto done;
   }
 
   /* ---- Act 2: TEROR FOX (4.0-Tec) ---- */
-  const uint16_t tf_x = (uint16_t)((LCD_WIDTH - BOOT_TF_LOGO_W) / 2U);
-  const uint16_t tf_y = (uint16_t)((LCD_HEIGHT - BOOT_TF_LOGO_H) / 2U);
-  uint16_t pal_txt[4], pal_brk[4];
-  make_pal(BOOT_TF_TXT, 0U, pal_txt);
+  if (show_tf) {
+    const uint16_t tf_x = (uint16_t)((LCD_WIDTH - BOOT_TF_LOGO_W) / 2U);
+    const uint16_t tf_y = (uint16_t)((LCD_HEIGHT - BOOT_TF_LOGO_H) / 2U);
+    uint16_t pal_txt[4], pal_brk[4];
+    make_pal(BOOT_TF_TXT, 0U, pal_txt);
 
-  /* 2a. Snap cyan corner brackets in first */
-  for (uint8_t i = 0U; i < 4U; i++) {
-    make_pal(BOOT_TF_BRK, fade_in[i], pal_brk);
-    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                pal_txt, pal_brk);
-    if (wait_skip_stars(15U, read_keys, stars, false, &tick, 220U)) goto done;
-  }
-
-  /* 2b. Fade TEROR FOX letters in crisp white */
-  for (uint8_t i = 0U; i < 4U; i++) {
-    make_pal(BOOT_TF_TXT, fade_in[i], pal_txt);
-    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                pal_txt, pal_brk);
-    if (wait_skip_stars(20U, read_keys, stars, false, &tick, 255U)) goto done;
-  }
-
-  if (wait_skip_stars(520U, read_keys, stars, false, &tick, 255U)) goto done;
-
-  /* 2c. Gentle fade out + Astra stars lifting offscreen + rising horizon line */
-  for (uint8_t i = 0U; i < 4U; i++) {
-    uint8_t a = fade_out[i];
-    make_pal(BOOT_TF_TXT, a, pal_txt);
-    make_pal(BOOT_TF_BRK, a, pal_brk);
-    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                pal_txt, pal_brk);
-    tick++;
-    stars_step_and_draw(stars, true, tick, a);
-    if (read_keys && read_keys() != 0U) goto done;
-  }
-
-  horizon_q8 = ASTRA_Q8((int32_t)LCD_HEIGHT - 1);
-  prev_hy = -1;
-  for (uint8_t f = 0U; f < 5U; f++) {
-    (void)astra_ease_step(&horizon_q8, ASTRA_Q8(0), ASTRA_GAIN_FAST);
-    int16_t hy = (int16_t)astra_round_q8(horizon_q8);
-    if (prev_hy >= 0 && prev_hy < (int16_t)LCD_HEIGHT) {
-      st7789_fill_rect(0U, (uint16_t)prev_hy, LCD_WIDTH, 1U, COLOR_BLACK);
+    /* 2a. Snap cyan corner brackets in first */
+    for (uint8_t i = 0U; i < 4U; i++) {
+      make_pal(BOOT_TF_BRK, fade_in[i], pal_brk);
+      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                  pal_txt, pal_brk);
+      if (wait_skip_stars(15U, read_keys, stars, show_stars, false, &tick, 220U,
+                          gain_fast, gain_star)) goto done;
     }
-    if (hy > 0 && hy < (int16_t)LCD_HEIGHT) {
-      st7789_fill_rect(0U, (uint16_t)hy, LCD_WIDTH, 1U, BOOT_TF_BRK);
+
+    /* 2b. Fade TEROR FOX letters in crisp white */
+    for (uint8_t i = 0U; i < 4U; i++) {
+      make_pal(BOOT_TF_TXT, fade_in[i], pal_txt);
+      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                  pal_txt, pal_brk);
+      if (wait_skip_stars(20U, read_keys, stars, show_stars, false, &tick, 255U,
+                          gain_fast, gain_star)) goto done;
     }
-    prev_hy = hy;
-    if (read_keys && read_keys() != 0U) goto done;
-    HAL_Delay(10U);
+
+    if (wait_skip_stars(boot_hold_ms(520U, hold_mode), read_keys, stars, show_stars,
+                        false, &tick, 255U, gain_fast, gain_star)) goto done;
+
+    /* 2c. Gentle fade out + Astra stars lifting offscreen */
+    for (uint8_t i = 0U; i < 4U; i++) {
+      uint8_t a = fade_out[i];
+      make_pal(BOOT_TF_TXT, a, pal_txt);
+      make_pal(BOOT_TF_BRK, a, pal_brk);
+      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                  pal_txt, pal_brk);
+      tick++;
+      stars_step_and_draw(stars, show_stars, true, tick, a, gain_fast, gain_star);
+      if (read_keys && read_keys() != 0U) goto done;
+    }
+  }
+
+  /* Rising horizon line exit curtain */
+  if (show_curtain) {
+    horizon_q8 = ASTRA_Q8((int32_t)LCD_HEIGHT - 1);
+    prev_hy = -1;
+    for (uint8_t f = 0U; f < 5U; f++) {
+      (void)astra_ease_step(&horizon_q8, ASTRA_Q8(0), gain_fast);
+      int16_t hy = (int16_t)astra_round_q8(horizon_q8);
+      if (prev_hy >= 0 && prev_hy < (int16_t)LCD_HEIGHT) {
+        st7789_fill_rect(0U, (uint16_t)prev_hy, LCD_WIDTH, 1U, COLOR_BLACK);
+      }
+      if (hy > 0 && hy < (int16_t)LCD_HEIGHT) {
+        st7789_fill_rect(0U, (uint16_t)hy, LCD_WIDTH, 1U, BOOT_TF_BRK);
+      }
+      prev_hy = hy;
+      if (read_keys && read_keys() != 0U) goto done;
+      HAL_Delay(10U);
+    }
   }
 
 done:

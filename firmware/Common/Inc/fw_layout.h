@@ -43,6 +43,33 @@
 /* Config magic */
 #define CFG_MAGIC       0x43464731UL /* "CFG1" */
 
+/* Boot animation feature disable flags (offset 47; 0 = all enabled) */
+#define BOOT_ANIM_DIS_STARS    (1U << 0) /* Astra twinkling starfield */
+#define BOOT_ANIM_DIS_CURTAIN  (1U << 1) /* Horizon curtain line sweep */
+#define BOOT_ANIM_DIS_SHIMMER  (1U << 2) /* Brand hexagon shimmer sweep */
+#define BOOT_ANIM_DIS_TF_LOGO  (1U << 3) /* Act 2 secondary logo */
+#define BOOT_ANIM_FLAGS_MASK   0x0FU
+
+/* UI Astra animation feature disable flags (offset 48; 0 = all enabled) */
+#define UI_ANIM_DIS_ALL        (1U << 0) /* Master disable for UI animations */
+#define UI_ANIM_DIS_WIPE       (1U << 1) /* Page transition shutter wipe */
+#define UI_ANIM_DIS_PIPS       (1U << 2) /* Elastic sliding page indicator */
+#define UI_ANIM_DIS_CHROME     (1U << 3) /* Divider unfold & corner brackets */
+#define UI_ANIM_DIS_BARS       (1U << 4) /* Smooth VP & backlight bars */
+#define UI_ANIM_DIS_SLIDE      (1U << 5) /* Main sub-item text slide-up */
+#define UI_ANIM_DIS_LIST       (1U << 6) /* Setup sliding selector & scrollbar */
+#define UI_ANIM_DIS_TOAST      (1U << 7) /* Floating toast slide animation */
+
+/* Shared animation speed preset (offset 49) */
+#define ANIM_SPEED_NORMAL      0U
+#define ANIM_SPEED_FAST        1U
+#define ANIM_SPEED_SLOW        2U
+
+/* Boot animation hold duration preset (offset 50) */
+#define BOOT_HOLD_NORMAL       0U
+#define BOOT_HOLD_SHORT        1U
+#define BOOT_HOLD_LONG         2U
+
 /* Firmware version constant */
 #define FW_VERSION_U32  0x00010301UL /* v1.3.1 */
 #define BL_VERSION_U16  0x0100U      /* v1.0 */
@@ -74,7 +101,11 @@ typedef struct __attribute__((packed)) {
   uint8_t  lcd_invert;
   uint8_t  lcd_bgr;
   uint8_t  boot_anim_disable;
-  uint8_t  reserved[13];
+  uint8_t  boot_anim_flags;
+  uint8_t  ui_anim_flags;
+  uint8_t  anim_speed;
+  uint8_t  boot_anim_hold;
+  uint8_t  reserved[9];
   uint32_t crc32;
 } DeviceConfig_t;
 

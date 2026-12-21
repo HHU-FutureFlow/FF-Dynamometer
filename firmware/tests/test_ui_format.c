@@ -119,5 +119,12 @@ int main(void) {
   TEST_ASSERT(astra_ease_step(&pos, ASTRA_Q8(10), ASTRA_GAIN_MED));
   TEST_ASSERT(pos == ASTRA_Q8(10));
 
+  /* Animation speed gain scaling */
+  TEST_ASSERT_EQ_U32(astra_scale_gain(ASTRA_GAIN_FAST, 0U), ASTRA_GAIN_FAST);
+  TEST_ASSERT(astra_scale_gain(ASTRA_GAIN_FAST, 1U) > ASTRA_GAIN_FAST);
+  TEST_ASSERT(astra_scale_gain(ASTRA_GAIN_FAST, 1U) <= 220U);
+  TEST_ASSERT(astra_scale_gain(ASTRA_GAIN_STAR, 2U) < ASTRA_GAIN_STAR);
+  TEST_ASSERT(astra_scale_gain(10U, 2U) >= 24U);
+
   TEST_SUMMARY("test_ui_format");
 }

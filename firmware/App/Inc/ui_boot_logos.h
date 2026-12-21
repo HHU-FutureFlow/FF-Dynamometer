@@ -6,6 +6,7 @@
 #define UI_BOOT_LOGOS_H
 
 #include <stdint.h>
+#include "fw_layout.h"
 
 #define BOOT_FF_MARK_W 144U
 #define BOOT_FF_MARK_H 70U
@@ -22,5 +23,7 @@ extern const uint8_t g_boot_tf_logo_rle[];
 extern const uint32_t g_boot_tf_logo_rle_len;
 
 void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void));
+void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,
+                      uint8_t (*read_keys)(void));
 
 #endif /* UI_BOOT_LOGOS_H */
