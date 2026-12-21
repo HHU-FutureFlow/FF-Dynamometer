@@ -5,13 +5,20 @@
 
 #define FONT_BIG_W 20U
 #define FONT_BIG_H 28U
-#define FONT_CAP_W 12U
-#define FONT_CAP_H 20U
-#define FONT_MED_W 7U
+#define FONT_CAP_W 11U
+#define FONT_CAP_H 18U
+#define FONT_VAL_W 9U
+#define FONT_VAL_H 16U
+#define FONT_MED_W 8U
 #define FONT_MED_H 14U
+
+/* Single-byte special glyph codes (mapped inside FONT_VAL and FONT_MED) */
+#define UI_CH_DEG  '~'
+#define UI_CH_OHM  '\x7F'
 
 const uint8_t *ui_font_big_glyph(char ch);
 const uint8_t *ui_font_cap_glyph(char ch);
+const uint8_t *ui_font_val_glyph(char ch);
 const uint8_t *ui_font_med_glyph(char ch);
 
 #endif /* UI_FONTS_H */
