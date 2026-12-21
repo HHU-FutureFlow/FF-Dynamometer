@@ -269,6 +269,7 @@ int main(void) {
   uint32_t t10 = HAL_GetTick();
   uint32_t t100 = t10;
   uint32_t t500 = t10;
+  bool     wave_mid_rendered = false;
 
   while (1) {
     uint32_t now = HAL_GetTick();
@@ -298,8 +299,16 @@ int main(void) {
       if (lm75_ok) last_temp = t_tmp;
     }
 
+    if (!wave_mid_rendered && (now - t100) >= 50U &&
+        g_ui.page == UI_PAGE_WAVE && !g_ui.wave_slow && !g_ui.hold_active) {
+      wave_mid_rendered = true;
+      ui_frme_wave_set_half_step(1U);
+      ui_frme_render_state(&g_disp_snap, &g_cfg, &g_ui, usb_cdc_is_configured());
+    }
+
     if ((now - t100) >= 100U) {
       t100 = now;
+      wave_mid_rendered = false;
       g_uptime_100ms++;
 
       if (g_ui.toast_ticks > 0U) {

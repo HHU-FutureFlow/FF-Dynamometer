@@ -16,17 +16,26 @@
 
 extern TIM_HandleTypeDef htim2;
 
+#define SPI_BIT(b, mask)                                                       \
+  do {                                                                         \
+    GPIOA->BSRR = ((b) & (mask))                                               \
+                      ? ((uint32_t)LCD_SDA_PIN | ((uint32_t)LCD_SCL_PIN << 16U)) \
+                      : (((uint32_t)LCD_SDA_PIN | (uint32_t)LCD_SCL_PIN) << 16U); \
+    __NOP();                                                                   \
+    GPIOA->BSRR = LCD_SCL_PIN;                                                 \
+    __NOP();                                                                   \
+  } while (0)
+
 static inline void spi_tx_byte(uint8_t b) {
-  for (uint8_t i = 0U; i < 8U; i++) {
-    if (b & 0x80U) {
-      GPIOA->BSRR = LCD_SDA_PIN;
-    } else {
-      GPIOA->BRR = LCD_SDA_PIN;
-    }
-    GPIOA->BSRR = LCD_SCL_PIN;
-    b <<= 1U;
-    GPIOA->BRR = LCD_SCL_PIN;
-  }
+  SPI_BIT(b, 0x80U);
+  SPI_BIT(b, 0x40U);
+  SPI_BIT(b, 0x20U);
+  SPI_BIT(b, 0x10U);
+  SPI_BIT(b, 0x08U);
+  SPI_BIT(b, 0x04U);
+  SPI_BIT(b, 0x02U);
+  SPI_BIT(b, 0x01U);
+  GPIOA->BRR = LCD_SCL_PIN;
 }
 
 static inline void spi_tx_u16(uint16_t c) {
@@ -204,6 +213,22 @@ void st7789_draw_progress_bar(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
   uint16_t fill_w = (uint16_t)(((uint32_t)w * (uint32_t)pct) / 100U);
   if (fill_w > 0U) st7789_fill_rect(x, y, fill_w, h, fg);
   if (fill_w < w) st7789_fill_rect((uint16_t)(x + fill_w), y, (uint16_t)(w - fill_w), h, bg);
+}
+
+void st7789_blit_rect_rgb565(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                             const uint16_t *pixels) {
+  if (!pixels || w == 0U || h == 0U || x >= LCD_WIDTH || y >= LCD_HEIGHT) return;
+  if (x + w > LCD_WIDTH) w = (uint16_t)(LCD_WIDTH - x);
+  if (y + h > LCD_HEIGHT) h = (uint16_t)(LCD_HEIGHT - y);
+
+  set_window(x, y, (uint16_t)(x + w - 1U), (uint16_t)(y + h - 1U));
+  uint32_t total = (uint32_t)w * (uint32_t)h;
+  DC_DATA();
+  CS_LOW();
+  while (total-- > 0U) {
+    spi_tx_u16(*pixels++);
+  }
+  CS_HIGH();
 }
 
 void st7789_draw_glyph_1bpp(uint16_t x, uint16_t y, uint8_t w, uint8_t h,

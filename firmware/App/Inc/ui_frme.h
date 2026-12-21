@@ -85,6 +85,7 @@ void ui_frme_init(void);
 void ui_frme_invalidate(void);
 void ui_frme_wave_push(const MeterSnapshot_t *snap);
 void ui_frme_wave_clear(void);
+void ui_frme_wave_set_half_step(uint8_t half_step);
 void ui_frme_render_state(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
                           const UiState_t *st, bool usb_connected);
 void ui_frme_render(const MeterSnapshot_t *snap, int16_t otp_01c,

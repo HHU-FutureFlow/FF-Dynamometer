@@ -251,12 +251,12 @@ void ui_format_model(const MeterSnapshot_t *snap, int16_t otp_01c,
 
 #ifndef UI_HOST_TEST
 
-/* Compact waveform ring buffers: 120 samples * 8 bytes * 2 = 1920 B RAM */
+/* High-resolution waveform ring buffers: 120 samples * 12 bytes * 2 = 2880 B RAM */
 typedef struct {
-  uint16_t v_mv;
-  uint16_t i_10ma;
-  uint16_t p_100mw;
-  int16_t  t_01c;
+  uint32_t i_ma;  /* 1 mA LSB */
+  uint32_t p_mw;  /* 1 mW LSB */
+  uint16_t v_mv;  /* 1 mV LSB */
+  int16_t  t_01c; /* 0.1 C LSB */
 } WaveSample_t;
 
 typedef struct {
@@ -265,9 +265,24 @@ typedef struct {
   uint8_t count;
 } WaveRing_t;
 
+#define WAVE_PLOT_X0  64U
+#define WAVE_PLOT_Y0  34U
+#define WAVE_PLOT_W   240U
+#define WAVE_PLOT_H   106U
+#define WAVE_NO_VAL   0xFFFFU
+
 static WaveRing_t g_wave_fast; /* 10 Hz -> 12 s */
 static WaveRing_t g_wave_slow; /* 1 Hz  -> 120 s */
 static uint8_t    g_slow_div = 0U;
+static uint8_t    g_wave_half_step = 0U;
+
+/* Single-column RGB565 buffer (212 B) + previous column Y cache (480 B) */
+static uint16_t g_wave_col_buf[WAVE_PLOT_H];
+static uint16_t g_wave_prev_yq4[WAVE_PLOT_W];
+static uint8_t  g_wave_force_full = 1U;
+static uint8_t  g_wave_has_scale = 0U;
+static uint32_t g_wave_disp_vmin = 0U;
+static uint32_t g_wave_disp_vmax = 100U;
 
 static UiPage_t        g_active_page = (UiPage_t)0xFFU;
 static UiRenderModel_t g_prev;
@@ -277,9 +292,21 @@ static char            g_prev_mid[20];
 static char            g_prev_badge[8];
 static uint16_t        g_prev_badge_col = 0U;
 static uint16_t        g_prev_u_col = 0U, g_prev_i_col = 0U, g_prev_p_col = 0U;
+
+static char            g_prev_hdr_badge[8];
+static uint16_t        g_prev_hdr_badge_col = 0U;
+static char            g_prev_stats_uptime[12];
+static char            g_prev_stats_cards[6][16];
+static char            g_prev_stats_summary[44];
+
 static uint8_t         g_wave_dirty = 1U;
 static uint8_t         g_prev_wave_ch = 0xFFU;
 static bool            g_prev_wave_slow = false;
+static char            g_prev_wave_live[16];
+static char            g_prev_wave_ymax[16];
+static char            g_prev_wave_ymid[16];
+static char            g_prev_wave_ymin[16];
+
 static uint8_t         g_prev_set_item = 0xFFU;
 static bool            g_prev_dirty = false;
 static uint8_t         g_prev_bl = 0xFFU, g_prev_rot = 0xFFU, g_prev_inv = 0xFFU;
@@ -298,7 +325,18 @@ void ui_frme_wave_clear(void) {
   memset(&g_wave_fast, 0, sizeof(g_wave_fast));
   memset(&g_wave_slow, 0, sizeof(g_wave_slow));
   g_slow_div = 0U;
+  g_wave_half_step = 0U;
+  g_wave_has_scale = 0U;
+  g_wave_force_full = 1U;
   g_wave_dirty = 1U;
+}
+
+void ui_frme_wave_set_half_step(uint8_t half_step) {
+  uint8_t hs = half_step ? 1U : 0U;
+  if (hs != g_wave_half_step) {
+    g_wave_half_step = hs;
+    g_wave_dirty = 1U;
+  }
 }
 
 void ui_frme_wave_push(const MeterSnapshot_t *snap) {
@@ -310,9 +348,9 @@ void ui_frme_wave_push(const MeterSnapshot_t *snap) {
                        ? (uint32_t)(-(int64_t)snap->power_mw)
                        : (uint32_t)snap->power_mw;
   WaveSample_t s = {
+      .i_ma = abs_i,
+      .p_mw = abs_p,
       .v_mv = snap->voltage_mv,
-      .i_10ma = (uint16_t)((abs_i / 10U > 65535U) ? 65535U : (abs_i / 10U)),
-      .p_100mw = (uint16_t)((abs_p / 100U > 65535U) ? 65535U : (abs_p / 100U)),
       .t_01c = snap->temp_01c,
   };
   wave_ring_push(&g_wave_fast, &s);
@@ -321,22 +359,48 @@ void ui_frme_wave_push(const MeterSnapshot_t *snap) {
     g_slow_div = 0U;
     wave_ring_push(&g_wave_slow, &s);
   }
+  g_wave_half_step = 0U;
   g_wave_dirty = 1U;
 }
 
-static void draw_big_str(uint16_t x, uint16_t y, uint16_t w_area, const char *str, uint16_t fg) {
+static uint16_t blend_rgb565(uint16_t bg, uint16_t fg, uint8_t alpha) {
+  uint32_t inv = 255U - alpha;
+  uint32_t br = (bg >> 11U) & 0x1FU;
+  uint32_t bgc = (bg >> 5U) & 0x3FU;
+  uint32_t bb = bg & 0x1FU;
+  uint32_t fr = (fg >> 11U) & 0x1FU;
+  uint32_t fgc = (fg >> 5U) & 0x3FU;
+  uint32_t fb = fg & 0x1FU;
+  uint32_t r = (br * inv + fr * alpha + 127U) / 255U;
+  uint32_t g = (bgc * inv + fgc * alpha + 127U) / 255U;
+  uint32_t b = (bb * inv + fb * alpha + 127U) / 255U;
+  return (uint16_t)((r << 11U) | (g << 5U) | b);
+}
+
+static void draw_big_str_diff(uint16_t x, uint16_t y, uint16_t w_area,
+                              const char *str, const char *prev,
+                              bool force, uint16_t fg) {
   size_t len = strlen(str);
+  size_t plen = (prev && !force) ? strlen(prev) : 0U;
   uint16_t step = (uint16_t)(FONT_BIG_W + 2U);
   uint16_t cur_x = x;
   for (size_t i = 0U; i < len && (cur_x + FONT_BIG_W) <= (x + w_area); i++) {
-    const uint8_t *g = ui_font_big_glyph(str[i]);
-    if (g) {
-      st7789_draw_glyph_1bpp(cur_x, y, FONT_BIG_W, FONT_BIG_H, g, fg, COLOR_BLACK);
+    if (force || i >= plen || str[i] != prev[i]) {
+      const uint8_t *g = ui_font_big_glyph(str[i]);
+      if (g) {
+        st7789_draw_glyph_1bpp(cur_x, y, FONT_BIG_W, FONT_BIG_H, g, fg, COLOR_BLACK);
+      }
     }
     cur_x = (uint16_t)(cur_x + step);
   }
-  if (cur_x < x + w_area) {
-    st7789_fill_rect(cur_x, y, (uint16_t)(x + w_area - cur_x), FONT_BIG_H, COLOR_BLACK);
+  uint16_t prev_end = (uint16_t)(x + plen * step);
+  if (force) {
+    if (cur_x < x + w_area) {
+      st7789_fill_rect(cur_x, y, (uint16_t)(x + w_area - cur_x), FONT_BIG_H, COLOR_BLACK);
+    }
+  } else if (cur_x < prev_end && cur_x < x + w_area) {
+    uint16_t clr_end = (prev_end < x + w_area) ? prev_end : (uint16_t)(x + w_area);
+    st7789_fill_rect(cur_x, y, (uint16_t)(clr_end - cur_x), FONT_BIG_H, COLOR_BLACK);
   }
 }
 
@@ -405,9 +469,14 @@ static void draw_tile_text(uint16_t ry, const char *str, uint16_t fg) {
   }
 }
 
-static void draw_header_state_pill(const char *txt, uint16_t col) {
+static void draw_header_state_pill_cached(const char *txt, uint16_t col) {
+  if (strcmp(txt, g_prev_hdr_badge) == 0 && col == g_prev_hdr_badge_col) {
+    return;
+  }
   st7789_draw_round_rect(256U, 4U, 56U, 20U, 5U, col, COLOR_NAVY_FILL);
   draw_med_centered(256U, 4U, 56U, 20U, txt, col, COLOR_NAVY_FILL);
+  (void)snprintf(g_prev_hdr_badge, sizeof(g_prev_hdr_badge), "%s", txt);
+  g_prev_hdr_badge_col = col;
 }
 
 static void get_effective_badge(const UiRenderModel_t *cur, const UiState_t *st,
@@ -430,8 +499,19 @@ void ui_frme_invalidate(void) {
   g_prev_vp = 0xFFU;
   g_prev_mid[0] = '\0';
   g_prev_badge[0] = '\0';
+  g_prev_hdr_badge[0] = '\0';
+  g_prev_hdr_badge_col = 0U;
+  g_prev_stats_uptime[0] = '\0';
+  memset(g_prev_stats_cards, 0, sizeof(g_prev_stats_cards));
+  g_prev_stats_summary[0] = '\0';
   g_wave_dirty = 1U;
+  g_wave_force_full = 1U;
+  g_wave_has_scale = 0U;
   g_prev_wave_ch = 0xFFU;
+  g_prev_wave_live[0] = '\0';
+  g_prev_wave_ymax[0] = '\0';
+  g_prev_wave_ymid[0] = '\0';
+  g_prev_wave_ymin[0] = '\0';
   g_prev_set_item = 0xFFU;
 }
 
@@ -488,15 +568,18 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   uint16_t p_col = (snap->ui_state == METER_STATE_ERR) ? COLOR_RED : COLOR_WHITE;
 
   if (!g_has_prev || strcmp(cur.u_str, g_prev.u_str) != 0 || u_col != g_prev_u_col) {
-    draw_big_str(98U, 8U, 150U, cur.u_str, u_col);
+    draw_big_str_diff(98U, 8U, 150U, cur.u_str, g_prev.u_str,
+                      !g_has_prev || u_col != g_prev_u_col, u_col);
     g_prev_u_col = u_col;
   }
   if (!g_has_prev || strcmp(cur.i_str, g_prev.i_str) != 0 || i_col != g_prev_i_col) {
-    draw_big_str(98U, 47U, 150U, cur.i_str, i_col);
+    draw_big_str_diff(98U, 47U, 150U, cur.i_str, g_prev.i_str,
+                      !g_has_prev || i_col != g_prev_i_col, i_col);
     g_prev_i_col = i_col;
   }
   if (!g_has_prev || strcmp(cur.p_str, g_prev.p_str) != 0 || p_col != g_prev_p_col) {
-    draw_big_str(98U, 86U, 150U, cur.p_str, p_col);
+    draw_big_str_diff(98U, 86U, 150U, cur.p_str, g_prev.p_str,
+                      !g_has_prev || p_col != g_prev_p_col, p_col);
     g_prev_p_col = p_col;
   }
 
@@ -544,20 +627,35 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   }
 
   if (!g_has_prev || strcmp(cur.temp_str, g_prev.temp_str) != 0 || cur.temp_color != g_prev.temp_color) {
-    st7789_fill_rect(206U, 142U, 46U, 16U, COLOR_BLACK);
-    draw_med_str(209U, 143U, cur.temp_str, cur.temp_color, COLOR_BLACK);
-    uint16_t deg_x = (uint16_t)(209U + strlen(cur.temp_str) * FONT_MED_W + 2U);
+    char t_disp[8];
+    (void)snprintf(t_disp, sizeof(t_disp), "%s", cur.temp_str);
+    uint16_t t_len = (uint16_t)strlen(t_disp);
+    draw_med_str(209U, 143U, t_disp, cur.temp_color, COLOR_BLACK);
+    uint16_t deg_x = (uint16_t)(209U + t_len * FONT_MED_W + 2U);
+    st7789_fill_rect((uint16_t)(209U + t_len * FONT_MED_W), 143U, 2U, FONT_MED_H, COLOR_BLACK);
     st7789_fill_rect(deg_x, 143U, 4U, 4U, COLOR_WHITE);
     st7789_fill_rect((uint16_t)(deg_x + 1U), 144U, 2U, 2U, COLOR_BLACK);
+    st7789_fill_rect(deg_x, 147U, 6U, 10U, COLOR_BLACK);
+    st7789_fill_rect((uint16_t)(deg_x + 4U), 143U, 2U, 4U, COLOR_BLACK);
     draw_med_str((uint16_t)(deg_x + 6U), 143U, "C", COLOR_WHITE, COLOR_BLACK);
+    uint16_t tail_x = (uint16_t)(deg_x + 6U + FONT_MED_W);
+    if (tail_x < 252U) {
+      st7789_fill_rect(tail_x, 143U, (uint16_t)(252U - tail_x), FONT_MED_H, COLOR_BLACK);
+    }
   }
 
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
   get_effective_badge(&cur, st, &b_txt, &b_col);
   if (!g_has_prev || strcmp(b_txt, g_prev_badge) != 0 || b_col != g_prev_badge_col) {
-    st7789_fill_rect(261U, 138U, 52U, 24U, COLOR_BLACK);
+    size_t blen = strlen(b_txt);
+    uint16_t tw = (uint16_t)(blen * FONT_CAP_W);
+    uint16_t sx = (52U > tw) ? (uint16_t)(261U + (52U - tw) / 2U) : 261U;
+    if (sx > 261U) st7789_fill_rect(261U, 140U, (uint16_t)(sx - 261U), FONT_CAP_H, COLOR_BLACK);
     draw_cap_centered(261U, 138U, 52U, 24U, b_txt, b_col, COLOR_BLACK);
+    if (sx + tw < 313U) {
+      st7789_fill_rect((uint16_t)(sx + tw), 140U, (uint16_t)(313U - (sx + tw)), FONT_CAP_H, COLOR_BLACK);
+    }
     (void)snprintf(g_prev_badge, sizeof(g_prev_badge), "%s", b_txt);
     g_prev_badge_col = b_col;
   }
@@ -568,10 +666,15 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
 
 /* ==================== PAGE 1: STATS ==================== */
 
-static void draw_stat_card(uint16_t x, uint16_t y, const char *label, const char *val, uint16_t accent) {
+static void draw_stat_card_chrome(uint16_t x, uint16_t y, const char *label, uint16_t accent) {
   st7789_draw_round_rect(x, y, 98U, 40U, 6U, accent, COLOR_CARD_FILL);
   draw_med_str((uint16_t)(x + 8U), (uint16_t)(y + 5U), label, accent, COLOR_CARD_FILL);
+}
+
+static void update_stat_card_val(uint8_t idx, uint16_t x, uint16_t y, const char *val) {
+  if (strcmp(val, g_prev_stats_cards[idx]) == 0) return;
   draw_med_field((uint16_t)(x + 8U), (uint16_t)(y + 21U), 84U, val, COLOR_WHITE, COLOR_CARD_FILL);
+  (void)snprintf(g_prev_stats_cards[idx], sizeof(g_prev_stats_cards[idx]), "%s", val);
 }
 
 static void draw_stats_chrome(void) {
@@ -580,10 +683,23 @@ static void draw_stats_chrome(void) {
   draw_med_centered(8U, 4U, 58U, 20U, "STATS", COLOR_CYAN, COLOR_NAVY_FILL);
   st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
 
+  draw_stat_card_chrome(8U, 32U, "V MAX", COLOR_ORANGE);
+  draw_stat_card_chrome(111U, 32U, "I MAX", COLOR_GREEN);
+  draw_stat_card_chrome(214U, 32U, "P MAX", COLOR_BLUE);
+  draw_stat_card_chrome(8U, 78U, "V MIN", COLOR_ORANGE_DIM);
+  draw_stat_card_chrome(111U, 78U, "P AVG", COLOR_CYAN);
+  draw_stat_card_chrome(214U, 78U, "R LOAD", COLOR_TILE_EDGE);
+
   st7789_draw_round_rect(8U, 124U, 304U, 24U, 5U, COLOR_TILE_EDGE, COLOR_NAVY_FILL);
 
   draw_page_pips(8U, 159U, UI_PAGE_STATS);
   draw_med_str(116U, 153U, "K1:PAGE  K1L:HLD  K2L:RST", COLOR_MUTED_GRAY, COLOR_BLACK);
+
+  g_prev_hdr_badge[0] = '\0';
+  g_prev_hdr_badge_col = 0U;
+  g_prev_stats_uptime[0] = '\0';
+  memset(g_prev_stats_cards, 0, sizeof(g_prev_stats_cards));
+  g_prev_stats_summary[0] = '\0';
 }
 
 static void render_stats_page(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
@@ -593,70 +709,112 @@ static void render_stats_page(const MeterSnapshot_t *snap, const DeviceConfig_t 
 
   char buf[16], t_str[12];
   ui_fmt_uptime(snap->session_s, t_str);
-  draw_med_field(74U, 7U, 72U, t_str, COLOR_DIM_GRAY, COLOR_BLACK);
+  if (strcmp(t_str, g_prev_stats_uptime) != 0) {
+    draw_med_field(74U, 7U, 72U, t_str, COLOR_DIM_GRAY, COLOR_BLACK);
+    (void)snprintf(g_prev_stats_uptime, sizeof(g_prev_stats_uptime), "%s", t_str);
+  }
 
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
   get_effective_badge(&cur, st, &b_txt, &b_col);
-  draw_header_state_pill(b_txt, b_col);
+  draw_header_state_pill_cached(b_txt, b_col);
 
   char vstr[8], istr[8], pstr[8];
   fmt_fixed_3(snap->v_max_mv, vstr);
   (void)snprintf(buf, sizeof(buf), "%s V", vstr);
-  draw_stat_card(8U, 32U, "V MAX", buf, COLOR_ORANGE);
+  update_stat_card_val(0U, 8U, 32U, buf);
 
   fmt_fixed_3(snap->i_max_ma, istr);
   (void)snprintf(buf, sizeof(buf), "%s A", istr);
-  draw_stat_card(111U, 32U, "I MAX", buf, COLOR_GREEN);
+  update_stat_card_val(1U, 111U, 32U, buf);
 
   fmt_power_mw(snap->p_max_mw, pstr);
   (void)snprintf(buf, sizeof(buf), "%s W", pstr);
-  draw_stat_card(214U, 32U, "P MAX", buf, COLOR_BLUE);
+  update_stat_card_val(2U, 214U, 32U, buf);
 
   fmt_fixed_3(snap->v_min_mv, vstr);
   (void)snprintf(buf, sizeof(buf), "%s V", vstr);
-  draw_stat_card(8U, 78U, "V MIN", buf, COLOR_ORANGE_DIM);
+  update_stat_card_val(3U, 8U, 78U, buf);
 
   fmt_power_mw(snap->p_avg_mw, pstr);
   (void)snprintf(buf, sizeof(buf), "%s W", pstr);
-  draw_stat_card(111U, 78U, "P AVG", buf, COLOR_CYAN);
+  update_stat_card_val(4U, 111U, 78U, buf);
 
   ui_fmt_resistance(snap->r_load_mohm, snap->is_null, buf);
-  draw_stat_card(214U, 78U, "R LOAD", buf, COLOR_TILE_EDGE);
+  update_stat_card_val(5U, 214U, 78U, buf);
 
   char summary[44];
   char tmax_s[8];
   fmt_temp(snap->t_max_01c, tmax_s);
   (void)snprintf(summary, sizeof(summary), "%s  Tmax:%sC", cur.energy_str, tmax_s);
-  draw_med_centered(12U, 127U, 296U, 18U, summary, COLOR_WHITE, COLOR_NAVY_FILL);
+  if (strcmp(summary, g_prev_stats_summary) != 0) {
+    draw_med_centered(12U, 127U, 296U, 18U, summary, COLOR_WHITE, COLOR_NAVY_FILL);
+    /* Clear left/right sides inside the summary bar only if shorter than prior */
+    size_t slen = strlen(summary);
+    size_t plen = strlen(g_prev_stats_summary);
+    if (slen < plen) {
+      uint16_t old_w = (uint16_t)(plen * FONT_MED_W);
+      uint16_t old_sx = (296U > old_w) ? (uint16_t)(12U + (296U - old_w) / 2U) : 12U;
+      uint16_t new_w = (uint16_t)(slen * FONT_MED_W);
+      uint16_t new_sx = (296U > new_w) ? (uint16_t)(12U + (296U - new_w) / 2U) : 12U;
+      if (new_sx > old_sx) {
+        st7789_fill_rect(old_sx, 129U, (uint16_t)(new_sx - old_sx), FONT_MED_H, COLOR_NAVY_FILL);
+      }
+      if (old_sx + old_w > new_sx + new_w) {
+        st7789_fill_rect((uint16_t)(new_sx + new_w), 129U,
+                         (uint16_t)((old_sx + old_w) - (new_sx + new_w)), FONT_MED_H, COLOR_NAVY_FILL);
+      }
+    }
+    (void)snprintf(g_prev_stats_summary, sizeof(g_prev_stats_summary), "%s", summary);
+  }
 }
 
 /* ==================== PAGE 2: WAVE ==================== */
 
 static uint32_t wave_extract(const WaveSample_t *s, UiWaveCh_t ch) {
   switch (ch) {
-    case UI_WAVE_CH_P: return s->p_100mw;  /* 0.1 W LSB */
-    case UI_WAVE_CH_I: return s->i_10ma;   /* 0.01 A LSB */
-    case UI_WAVE_CH_U: return s->v_mv;     /* 1 mV LSB */
+    case UI_WAVE_CH_P: return s->p_mw; /* 1 mW LSB */
+    case UI_WAVE_CH_I: return s->i_ma; /* 1 mA LSB */
+    case UI_WAVE_CH_U: return s->v_mv; /* 1 mV LSB */
     case UI_WAVE_CH_T: return (s->t_01c > 0) ? (uint32_t)s->t_01c : 0U;
     default: return 0U;
   }
 }
 
+static uint32_t wave_min_span(UiWaveCh_t ch) {
+  switch (ch) {
+    case UI_WAVE_CH_P: return 100U; /* 0.1 W */
+    case UI_WAVE_CH_I: return 50U;  /* 0.05 A */
+    case UI_WAVE_CH_U: return 200U; /* 0.20 V */
+    case UI_WAVE_CH_T: return 20U;  /* 2.0 C */
+    default: return 100U;
+  }
+}
+
 static void fmt_wave_val(uint32_t val, UiWaveCh_t ch, char out[16]) {
   switch (ch) {
-    case UI_WAVE_CH_P:
-      if (val > 99999U) val = 99999U;
-      (void)snprintf(out, 16U, "%lu.%luW", (unsigned long)(val / 10U), (unsigned long)(val % 10U));
+    case UI_WAVE_CH_P: {
+      uint32_t w = val / 1000U;
+      uint32_t f = val % 1000U;
+      if (w >= 100U) {
+        (void)snprintf(out, 16U, "%lu.%luW", (unsigned long)w, (unsigned long)(f / 100U));
+      } else {
+        (void)snprintf(out, 16U, "%lu.%02luW", (unsigned long)w, (unsigned long)(f / 10U));
+      }
       break;
-    case UI_WAVE_CH_I:
-      if (val > 99999U) val = 99999U;
-      (void)snprintf(out, 16U, "%lu.%02luA", (unsigned long)(val / 100U), (unsigned long)(val % 100U));
+    }
+    case UI_WAVE_CH_I: {
+      uint32_t w = val / 1000U;
+      uint32_t f = (val % 1000U) / 10U;
+      (void)snprintf(out, 16U, "%lu.%02luA", (unsigned long)w, (unsigned long)f);
       break;
-    case UI_WAVE_CH_U:
-      if (val > 99999U) val = 99999U;
-      (void)snprintf(out, 16U, "%lu.%02luV", (unsigned long)(val / 1000U), (unsigned long)((val % 1000U) / 10U));
+    }
+    case UI_WAVE_CH_U: {
+      uint32_t w = val / 1000U;
+      uint32_t f = (val % 1000U) / 10U;
+      (void)snprintf(out, 16U, "%lu.%02luV", (unsigned long)w, (unsigned long)f);
       break;
+    }
     case UI_WAVE_CH_T:
       if (val > 9999U) val = 9999U;
       (void)snprintf(out, 16U, "%lu.%luC", (unsigned long)(val / 10U), (unsigned long)(val % 10U));
@@ -667,12 +825,40 @@ static void fmt_wave_val(uint32_t val, UiWaveCh_t ch, char out[16]) {
   }
 }
 
+static inline uint16_t wave_grid_color(uint16_t cx, uint16_t cy) {
+  if (cy == (WAVE_PLOT_H - 1U)) return COLOR_TILE_EDGE;
+  if (cy == 0U || cy == (WAVE_PLOT_H / 4U) ||
+      cy == (WAVE_PLOT_H / 2U) || cy == ((WAVE_PLOT_H * 3U) / 4U)) {
+    return COLOR_GRID_DARK;
+  }
+  /* Subtle vertical dashed time markers every 40 px */
+  if (cx > 0U && (cx % 40U) == 0U && ((cy % 6U) < 2U)) {
+    return COLOR_GRID_DARK;
+  }
+  return COLOR_BLACK;
+}
+
+static inline uint32_t wave_ring_at(const WaveRing_t *ring, uint8_t logical_idx, UiWaveCh_t ch) {
+  uint8_t idx = (uint8_t)((ring->head + UI_WAVE_LEN - ring->count + logical_idx) % UI_WAVE_LEN);
+  return wave_extract(&ring->buf[idx], ch);
+}
+
 static void draw_wave_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 28U, 304U, 118U, 6U, COLOR_TILE_EDGE, COLOR_BLACK);
   draw_page_pips(8U, 159U, UI_PAGE_WAVE);
   draw_med_str(122U, 153U, "K1:PAGE  K2:CH  K2L:TB", COLOR_MUTED_GRAY, COLOR_BLACK);
+
+  g_prev_hdr_badge[0] = '\0';
+  g_prev_hdr_badge_col = 0U;
+  g_prev_wave_ch = 0xFFU;
+  g_prev_wave_live[0] = '\0';
+  g_prev_wave_ymax[0] = '\0';
+  g_prev_wave_ymid[0] = '\0';
+  g_prev_wave_ymin[0] = '\0';
   g_wave_dirty = 1U;
+  g_wave_force_full = 1U;
+  g_wave_has_scale = 0U;
 }
 
 static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
@@ -684,6 +870,8 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
   static const uint16_t ch_cols[UI_WAVE_CH_COUNT] = {COLOR_BLUE, COLOR_GREEN, COLOR_ORANGE, COLOR_RED};
 
   uint16_t col = ch_cols[st->wave_ch];
+  uint16_t area_tint = blend_rgb565(COLOR_BLACK, col, 38U);
+  uint16_t area_grid = blend_rgb565(COLOR_GRID_DARK, col, 48U);
   const WaveRing_t *ring = st->wave_slow ? &g_wave_slow : &g_wave_fast;
 
   if (g_prev_wave_ch != (uint8_t)st->wave_ch || g_prev_wave_slow != st->wave_slow) {
@@ -694,88 +882,201 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     draw_med_centered(198U, 4U, 48U, 20U, st->wave_slow ? "120s" : "12s", COLOR_WHITE, COLOR_NAVY_FILL);
     g_prev_wave_ch = (uint8_t)st->wave_ch;
     g_prev_wave_slow = st->wave_slow;
+    g_prev_wave_live[0] = '\0';
+    g_wave_has_scale = 0U;
+    g_wave_force_full = 1U;
     g_wave_dirty = 1U;
   }
 
-  /* Live reading in header */
+  /* Live reading in header (only redraw on text change) */
   char live_s[16];
   uint32_t latest = 0U;
   if (ring->count > 0U) {
-    uint8_t li = (uint8_t)((ring->head + UI_WAVE_LEN - 1U) % UI_WAVE_LEN);
-    latest = wave_extract(&ring->buf[li], st->wave_ch);
+    latest = wave_ring_at(ring, (uint8_t)(ring->count - 1U), st->wave_ch);
   }
   fmt_wave_val(latest, st->wave_ch, live_s);
-  draw_med_field(62U, 7U, 126U, live_s, col, COLOR_BLACK);
+  if (strcmp(live_s, g_prev_wave_live) != 0) {
+    draw_med_field(62U, 7U, 126U, live_s, col, COLOR_BLACK);
+    (void)snprintf(g_prev_wave_live, sizeof(g_prev_wave_live), "%s", live_s);
+  }
 
   const char *b_txt = NULL;
   uint16_t b_col = 0U;
   get_effective_badge(&cur, st, &b_txt, &b_col);
-  draw_header_state_pill(b_txt, b_col);
+  draw_header_state_pill_cached(b_txt, b_col);
 
-  if (!g_wave_dirty) return;
+  if (!g_wave_dirty && !g_wave_force_full) return;
   g_wave_dirty = 0U;
 
-  /* Auto-range Y axis */
-  uint32_t vmin = 0xFFFFFFFFUL, vmax = 0U;
+  /* Target auto-range Y axis with minimum span */
+  uint32_t tgt_min = 0xFFFFFFFFUL, tgt_max = 0U;
+  uint32_t min_sp = wave_min_span(st->wave_ch);
   for (uint8_t i = 0U; i < ring->count; i++) {
-    uint8_t idx = (uint8_t)((ring->head + UI_WAVE_LEN - ring->count + i) % UI_WAVE_LEN);
-    uint32_t v = wave_extract(&ring->buf[idx], st->wave_ch);
-    if (v < vmin) vmin = v;
-    if (v > vmax) vmax = v;
+    uint32_t v = wave_ring_at(ring, i, st->wave_ch);
+    if (v < tgt_min) tgt_min = v;
+    if (v > tgt_max) tgt_max = v;
   }
   if (ring->count == 0U) {
-    vmin = 0U;
-    vmax = 100U;
-  } else if (vmax == vmin) {
-    vmax = vmin + 10U;
+    tgt_min = 0U;
+    tgt_max = min_sp;
   } else {
-    uint32_t pad = (vmax - vmin) / 10U;
-    if (pad == 0U) pad = 1U;
-    vmin = (vmin > pad) ? (vmin - pad) : 0U;
-    vmax += pad;
+    uint32_t raw_sp = tgt_max - tgt_min;
+    if (raw_sp < min_sp) {
+      uint32_t mid = tgt_min + raw_sp / 2U;
+      tgt_min = (mid > min_sp / 2U) ? (mid - min_sp / 2U) : 0U;
+      tgt_max = tgt_min + min_sp;
+    } else {
+      uint32_t pad = raw_sp / 8U;
+      if (pad == 0U) pad = 1U;
+      tgt_min = (tgt_min > pad) ? (tgt_min - pad) : 0U;
+      tgt_max += pad;
+    }
   }
 
-  /* Y labels (left column inside frame) */
+  /* Smooth damped auto-range: expand instantly, shrink gradually */
+  if (!g_wave_has_scale) {
+    g_wave_disp_vmin = tgt_min;
+    g_wave_disp_vmax = tgt_max;
+    g_wave_has_scale = 1U;
+  } else {
+    if (tgt_min < g_wave_disp_vmin) {
+      g_wave_disp_vmin = tgt_min;
+    } else if (tgt_min > g_wave_disp_vmin) {
+      uint32_t d = (tgt_min - g_wave_disp_vmin) / 4U;
+      if (d == 0U) d = 1U;
+      g_wave_disp_vmin += d;
+    }
+    if (tgt_max > g_wave_disp_vmax) {
+      g_wave_disp_vmax = tgt_max;
+    } else if (tgt_max < g_wave_disp_vmax) {
+      uint32_t d = (g_wave_disp_vmax - tgt_max) / 4U;
+      if (d == 0U) d = 1U;
+      g_wave_disp_vmax -= d;
+    }
+  }
+  uint32_t vmin = g_wave_disp_vmin;
+  uint32_t vmax = (g_wave_disp_vmax > vmin) ? g_wave_disp_vmax : (vmin + min_sp);
+  uint32_t span = vmax - vmin;
+
+  /* Y labels (only redraw when formatted text changes) */
   char lbl[16];
   fmt_wave_val(vmax, st->wave_ch, lbl);
-  draw_med_field(12U, 34U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
-  fmt_wave_val((vmin + vmax) / 2U, st->wave_ch, lbl);
-  draw_med_field(12U, 79U, 50U, lbl, COLOR_MUTED_GRAY, COLOR_BLACK);
+  if (strcmp(lbl, g_prev_wave_ymax) != 0) {
+    draw_med_field(12U, 34U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
+    (void)snprintf(g_prev_wave_ymax, sizeof(g_prev_wave_ymax), "%s", lbl);
+  }
+  fmt_wave_val(vmin + span / 2U, st->wave_ch, lbl);
+  if (strcmp(lbl, g_prev_wave_ymid) != 0) {
+    draw_med_field(12U, 79U, 50U, lbl, COLOR_MUTED_GRAY, COLOR_BLACK);
+    (void)snprintf(g_prev_wave_ymid, sizeof(g_prev_wave_ymid), "%s", lbl);
+  }
   fmt_wave_val(vmin, st->wave_ch, lbl);
-  draw_med_field(12U, 124U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
+  if (strcmp(lbl, g_prev_wave_ymin) != 0) {
+    draw_med_field(12U, 124U, 50U, lbl, COLOR_DIM_GRAY, COLOR_BLACK);
+    (void)snprintf(g_prev_wave_ymin, sizeof(g_prev_wave_ymin), "%s", lbl);
+  }
 
-  /* Plot area: x=64..303 (240px = 120 * 2px), y=34..139 (106px) */
-  const uint16_t px0 = 64U;
-  const uint16_t py0 = 34U;
-  const uint16_t ph = 106U;
-  const uint16_t py_bot = (uint16_t)(py0 + ph - 1U);
+  /* Flicker-free single-pass column renderer with sub-pixel AA + subtle area fill */
+  const int32_t y_usable_q4 = (int32_t)(WAVE_PLOT_H - 5U) * 16;
+  const int32_t y_base_q4 = (int32_t)(WAVE_PLOT_H - 3U) * 16;
+  const uint8_t hs = st->wave_slow ? 1U : g_wave_half_step;
+  const int32_t max_half = (ring->count > 0U) ? (int32_t)(ring->count - 1U) * 2 : -1;
 
-  st7789_fill_rect(px0, py0, 240U, ph, COLOR_BLACK);
-  st7789_fill_rect(px0, py0, 240U, 1U, COLOR_GRID_DARK);
-  st7789_fill_rect(px0, (uint16_t)(py0 + ph / 4U), 240U, 1U, COLOR_GRID_DARK);
-  st7789_fill_rect(px0, (uint16_t)(py0 + ph / 2U), 240U, 1U, COLOR_GRID_DARK);
-  st7789_fill_rect(px0, (uint16_t)(py0 + (ph * 3U) / 4U), 240U, 1U, COLOR_GRID_DARK);
-  st7789_fill_rect(px0, py_bot, 240U, 1U, COLOR_TILE_EDGE);
+  bool force_full = (g_wave_force_full != 0U);
+  g_wave_force_full = 0U;
 
-  uint32_t span = (vmax > vmin) ? (vmax - vmin) : 1U;
-  uint16_t prev_y = py_bot;
-  uint8_t start_x_slot = (uint8_t)(UI_WAVE_LEN - ring->count);
+  uint16_t prev_new_yq4 = WAVE_NO_VAL;
+  uint16_t prev_old_yq4 = WAVE_NO_VAL;
 
-  for (uint8_t i = 0U; i < ring->count; i++) {
-    uint8_t idx = (uint8_t)((ring->head + UI_WAVE_LEN - ring->count + i) % UI_WAVE_LEN);
-    uint32_t v = wave_extract(&ring->buf[idx], st->wave_ch);
-    uint32_t norm = ((v - vmin) * (uint32_t)(ph - 4U)) / span;
-    if (norm > (ph - 4U)) norm = ph - 4U;
-    uint16_t y = (uint16_t)(py_bot - 1U - norm);
-    uint16_t x = (uint16_t)(px0 + (uint16_t)(start_x_slot + i) * 2U);
+  for (uint16_t cx = 0U; cx < WAVE_PLOT_W; cx++) {
+    uint16_t old_yq4 = g_wave_prev_yq4[cx];
+    uint16_t new_yq4 = WAVE_NO_VAL;
 
-    if (i == 0U) prev_y = y;
-    uint16_t y_lo = (y < prev_y) ? y : prev_y;
-    uint16_t y_hi = (y > prev_y) ? y : prev_y;
-    uint16_t seg_h = (uint16_t)(y_hi - y_lo + 2U);
-    if (y_lo + seg_h > py_bot) seg_h = (uint16_t)(py_bot - y_lo);
-    st7789_fill_rect(x, y_lo, 2U, seg_h, col);
-    prev_y = y;
+    if (ring->count > 0U) {
+      int32_t dist = (int32_t)(WAVE_PLOT_W - 1U - cx);
+      int32_t p_half = max_half - (int32_t)(1U - hs) - dist;
+      if (p_half >= 0) {
+        uint8_t i0 = (uint8_t)(p_half >> 1);
+        if (i0 >= ring->count) i0 = (uint8_t)(ring->count - 1U);
+        uint32_t v = wave_ring_at(ring, i0, st->wave_ch);
+        if ((p_half & 1) != 0 && (uint8_t)(i0 + 1U) < ring->count) {
+          uint32_t v1 = wave_ring_at(ring, (uint8_t)(i0 + 1U), st->wave_ch);
+          v = (v + v1) / 2U;
+        }
+        int64_t norm_q4 = 0;
+        if (v > vmin) {
+          norm_q4 = ((int64_t)(v - vmin) * (int64_t)y_usable_q4) / (int64_t)span;
+          if (norm_q4 > y_usable_q4) norm_q4 = y_usable_q4;
+        }
+        new_yq4 = (uint16_t)(y_base_q4 - (int32_t)norm_q4);
+      }
+    }
+
+    uint16_t cur_new_p = (prev_new_yq4 == WAVE_NO_VAL) ? new_yq4 : prev_new_yq4;
+    uint16_t cur_old_p = (prev_old_yq4 == WAVE_NO_VAL) ? old_yq4 : prev_old_yq4;
+
+    bool changed = force_full || (new_yq4 != old_yq4) || (cur_new_p != cur_old_p);
+    if (changed) {
+      uint16_t row_lo = 0U;
+      uint16_t row_hi = (uint16_t)(WAVE_PLOT_H - 1U);
+
+      if (!force_full && new_yq4 != WAVE_NO_VAL && old_yq4 != WAVE_NO_VAL) {
+        int32_t n_top = (int32_t)((new_yq4 < cur_new_p) ? new_yq4 : cur_new_p);
+        int32_t n_bot = (int32_t)((new_yq4 > cur_new_p) ? new_yq4 : cur_new_p);
+        int32_t o_top = (int32_t)((old_yq4 < cur_old_p) ? old_yq4 : cur_old_p);
+        int32_t o_bot = (int32_t)((old_yq4 > cur_old_p) ? old_yq4 : cur_old_p);
+        int32_t d_top = ((n_top < o_top) ? n_top : o_top) - 32;
+        int32_t d_bot = ((n_bot > o_bot) ? n_bot : o_bot) + 32;
+        if (d_top < 0) d_top = 0;
+        if (d_bot > ((int32_t)(WAVE_PLOT_H - 2U) * 16)) {
+          d_bot = (int32_t)(WAVE_PLOT_H - 2U) * 16;
+        }
+        row_lo = (uint16_t)(d_top >> 4);
+        row_hi = (uint16_t)(d_bot >> 4);
+        if (row_hi >= WAVE_PLOT_H - 1U) row_hi = (uint16_t)(WAVE_PLOT_H - 2U);
+      }
+
+      int32_t seg_lo = 0, seg_hi = 0;
+      bool has_pt = (new_yq4 != WAVE_NO_VAL);
+      if (has_pt) {
+        seg_lo = (int32_t)((new_yq4 < cur_new_p) ? new_yq4 : cur_new_p);
+        seg_hi = (int32_t)((new_yq4 > cur_new_p) ? new_yq4 : cur_new_p);
+      }
+
+      for (uint16_t ry = row_lo; ry <= row_hi; ry++) {
+        uint16_t base = wave_grid_color(cx, ry);
+        if (ry == (WAVE_PLOT_H - 1U) || !has_pt) {
+          g_wave_col_buf[ry] = base;
+          continue;
+        }
+        int32_t ry_q4 = (int32_t)ry * 16 + 8;
+        uint16_t under = base;
+        if (ry_q4 > (int32_t)new_yq4) {
+          under = (base == COLOR_BLACK) ? area_tint : area_grid;
+        }
+        int32_t dist = 0;
+        if (ry_q4 < seg_lo) dist = seg_lo - ry_q4;
+        else if (ry_q4 > seg_hi) dist = ry_q4 - seg_hi;
+
+        if (dist <= 10) {
+          g_wave_col_buf[ry] = col;
+        } else if (dist < 26) {
+          uint8_t a = (uint8_t)(((26 - dist) * 255) / 16);
+          g_wave_col_buf[ry] = blend_rgb565(under, col, a);
+        } else {
+          g_wave_col_buf[ry] = under;
+        }
+      }
+
+      st7789_blit_rect_rgb565((uint16_t)(WAVE_PLOT_X0 + cx),
+                              (uint16_t)(WAVE_PLOT_Y0 + row_lo),
+                              1U, (uint16_t)(row_hi - row_lo + 1U),
+                              &g_wave_col_buf[row_lo]);
+    }
+
+    prev_new_yq4 = new_yq4;
+    prev_old_yq4 = old_yq4;
+    g_wave_prev_yq4[cx] = new_yq4;
   }
 }
 
