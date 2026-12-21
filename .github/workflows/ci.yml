@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  version-check:
+    name: Version & Config Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node scripts/version.mjs check
+      - run: node --test scripts/version.test.mjs
+
+  firmware:
+    name: Firmware Tests & Release Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM toolchain & build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc gcc-arm-none-eabi cmake ninja-build python3
+      - name: Run 7 host-side C unit test suites
+        run: bash firmware/tests/run_all_tests.sh
+      - name: Configure and build Release firmware (<= 64 KB gate)
+        working-directory: firmware
+        run: |
+          cmake --preset Release
+          cmake --build --preset Release
+      - name: Verify firmware outputs & generate manifest smoke check
+        run: |
+          test -f firmware/build/Release/FF-dynamometer-full.bin
+          test -f firmware/build/Release/FF-dynamometer-ota.bin
+          VER="$(node -p "require('./host-app/package.json').version")"
+          python3 firmware/tools/gen_manifest.py \
+            --version "${VER}" \
+            --ota firmware/build/Release/FF-dynamometer-ota.bin \
+            --full firmware/build/Release/FF-dynamometer-full.bin \
+            --config release.config.json \
+            --out /tmp/firmware-manifest.json
+      - name: Upload firmware build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-firmware-release
+          path: |
+            firmware/build/Release/FF-dynamometer-full.bin
+            firmware/build/Release/FF-dynamometer-ota.bin
+          retention-days: 7
+
+  host-app:
+    name: Host App Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: host-app/package-lock.json
+      - name: Install Linux build headers for serialport
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev
+      - name: Install dependencies
+        working-directory: host-app
+        run: npm ci
+      - name: Run unit tests
+        working-directory: host-app
+        run: npm test
