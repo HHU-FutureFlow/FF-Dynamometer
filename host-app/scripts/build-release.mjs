@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { extractChangelogSection } from '../../scripts/changelog.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -111,12 +112,17 @@ if (prevExe && prevVer && fs.existsSync(prevExe)) {
   };
 }
 
+const changelogPath = path.resolve(ROOT, '..', 'CHANGELOG.md');
+const releaseNotes = fs.existsSync(changelogPath)
+  ? extractChangelogSection(fs.readFileSync(changelogPath, 'utf8'), version)
+  : '';
+
 const portableStat = fs.statSync(portablePath);
 const hostManifest = {
   schemaVersion: 1,
   releaseDate: new Date().toISOString().slice(0, 10),
   notesUrl: `https://github.com/${repo}/releases/tag/${tag}`,
-  releaseNotes: '',
+  releaseNotes,
   shell: {
     version,
     file: portableName,

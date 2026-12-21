@@ -146,8 +146,12 @@ pub fn check_firmware_update(
     let base = get_download_base_url(update_base_url)?;
     let url = format!("{base}/firmware-manifest.json");
     let text = http::get_text(&url, 10_000)?;
-    let raw: FirmwareManifest =
+    if http::looks_like_html(&text) {
+        return Err("服务器返回了网页而非固件清单，请检查更新源或网络设置".into());
+    }
+    let mut raw: FirmwareManifest =
         serde_json::from_str(&text).map_err(|e| format!("固件清单解析失败: {e}"))?;
+    raw.changelog = crate::updater::format_release_notes(&raw.changelog);
     if raw.schema_version != 1 {
         return Err(format!("不支持的清单版本: {}", raw.schema_version));
     }

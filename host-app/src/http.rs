@@ -87,7 +87,7 @@ where
     F: FnMut(usize, usize),
 {
     let parsed = parse_safe_url(url)?;
-    let ua = to_wide("FF-PowerMeter/1.2");
+    let ua = to_wide(concat!("FF-PowerMeter/", env!("CARGO_PKG_VERSION")));
     let host = to_wide(&parsed.host);
     let verb = to_wide("GET");
     let path = to_wide(&parsed.path);
@@ -217,7 +217,23 @@ where
     Ok(out)
 }
 
+pub fn looks_like_html(body: &str) -> bool {
+    let head: String = body
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .chars()
+        .take(256)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    head.starts_with("<!doctype html")
+        || head.starts_with("<html")
+        || head.starts_with("<head")
+        || head.starts_with("<body")
+        || (head.starts_with("<!--") && head.contains("<html"))
+}
+
 pub fn get_text(url: &str, timeout_ms: i32) -> Result<String, String> {
     let bytes = get_bytes(url, 2 * 1024 * 1024, timeout_ms, |_, _| {})?;
-    String::from_utf8(bytes).map_err(|_| "响应不是有效 UTF-8".into())
+    let text = String::from_utf8(bytes).map_err(|_| "响应不是有效 UTF-8".to_string())?;
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }

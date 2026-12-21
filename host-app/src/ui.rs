@@ -1102,7 +1102,14 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let ch = area.y + area.h - cy;
     if app.ota_pane == 0 {
         // Remote firmware card
-        let c1 = Rect::new(area.x, cy, area.w, 88.0);
+        let fw_notes = app
+            .fw_check
+            .as_ref()
+            .map(|c| c.manifest.changelog.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let c1_h = if fw_notes.is_some() { 186.0 } else { 88.0 };
+        let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
         g.text("在线固件", Rect::new(c1.x + 16.0, c1.y + 12.0, 120.0, 22.0), 13.0, 2, false, 0, t.text);
         g.text(&app.fw_status, Rect::new(c1.x + 16.0, c1.y + 42.0, c1.w - 300.0, 24.0), 11.5, 0, false, 0, t.text_muted);
@@ -1114,9 +1121,17 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             }
             draw_button(app, g, t, Rect::new(rx - 266.0, c1.y + 28.0, 78.0, 30.0), "更新说明", Action::FwNotes, 512, 0, true);
         }
+        if let Some(notes) = fw_notes {
+            let nr = Rect::new(c1.x + 16.0, c1.y + 78.0, c1.w - 32.0, 92.0);
+            g.fill_round(nr, 8.0, t.bg_log);
+            g.stroke_round(nr.inset(0.5), 8.0, t.border, 1.0);
+            g.push_clip(nr.inset(6.0));
+            g.text_wrap(&notes, nr.inset(10.0), 11.0, 0, false, 0, 1, t.text_muted);
+            g.pop_clip();
+        }
 
         // Local firmware drop & flash card
-        let c2 = Rect::new(area.x, c1.y + c1.h + 12.0, area.w, (ch - 100.0).max(220.0));
+        let c2 = Rect::new(area.x, c1.y + c1.h + 12.0, area.w, (ch - c1_h - 12.0).max(220.0));
         g.draw_card(c2, 11.0, t);
         let drop = Rect::new(c2.x + 16.0, c2.y + 16.0, c2.w - 32.0, 82.0);
         g.fill_round(drop, 9.0, t.bg_surface_2);
@@ -1180,7 +1195,14 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         g.pop_clip();
     } else {
         // Host App Updater pane
-        let c1 = Rect::new(area.x, cy, area.w, 134.0);
+        let host_notes = app
+            .host_check
+            .as_ref()
+            .map(|c| c.release_notes.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let c1_h = if host_notes.is_some() { 268.0 } else { 134.0 };
+        let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
         g.text(&format!("FF-PowerMeter v{}", updater::SHELL_VERSION), Rect::new(c1.x + 16.0, c1.y + 14.0, 260.0, 24.0), 14.5, 3, true, 0, t.text);
         if app.settings.migrated_from_legacy {
@@ -1203,6 +1225,15 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         }
         if app.host_check.is_some() {
             draw_button(app, g, t, Rect::new(rx - 266.0, c1.y + 38.0, 78.0, 30.0), "更新说明", Action::AppNotes, 522, 0, true);
+        }
+        if let Some(notes) = host_notes {
+            g.text("更新说明", Rect::new(c1.x + 16.0, c1.y + 108.0, 120.0, 18.0), 11.5, 2, false, 0, t.text_muted);
+            let nr = Rect::new(c1.x + 16.0, c1.y + 130.0, c1.w - 32.0, 122.0);
+            g.fill_round(nr, 8.0, t.bg_log);
+            g.stroke_round(nr.inset(0.5), 8.0, t.border, 1.0);
+            g.push_clip(nr.inset(6.0));
+            g.text_wrap(&notes, nr.inset(10.0), 11.0, 0, false, 0, 1, t.text_muted);
+            g.pop_clip();
         }
 
         // Update settings card

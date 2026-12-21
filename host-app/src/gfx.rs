@@ -24,7 +24,7 @@ use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
     DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -271,6 +271,7 @@ pub struct FontKey {
     pub weight: u8,  // 0=normal, 1=medium, 2=semibold, 3=bold
     pub align: u8,   // 0=left, 1=center, 2=right
     pub valign: u8,  // 0=center, 1=top
+    pub wrap: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -853,7 +854,11 @@ impl Gfx {
                     1 => DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
                     _ => DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 });
-                let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+                let _ = fmt.SetWordWrapping(if key.wrap {
+                    DWRITE_WORD_WRAPPING_WRAP
+                } else {
+                    DWRITE_WORD_WRAPPING_NO_WRAP
+                });
             }
             self.formats.insert(key, fmt);
         }
@@ -875,12 +880,42 @@ impl Gfx {
         valign: u8,
         c: Rgba,
     ) {
+        self.text_inner(s, r, size, weight, mono, align, valign, false, c);
+    }
+
+    pub fn text_wrap(
+        &mut self,
+        s: &str,
+        r: Rect,
+        size: f32,
+        weight: u8,
+        mono: bool,
+        align: u8,
+        valign: u8,
+        c: Rgba,
+    ) {
+        self.text_inner(s, r, size, weight, mono, align, valign, true, c);
+    }
+
+    fn text_inner(
+        &mut self,
+        s: &str,
+        r: Rect,
+        size: f32,
+        weight: u8,
+        mono: bool,
+        align: u8,
+        valign: u8,
+        wrap: bool,
+        c: Rgba,
+    ) {
         let key = FontKey {
             kind: u8::from(mono),
             size_q: (size * 2.0).round() as u16,
             weight,
             align,
             valign,
+            wrap,
         };
         let Some(fmt) = self.get_format(key).cloned() else {
             return;
