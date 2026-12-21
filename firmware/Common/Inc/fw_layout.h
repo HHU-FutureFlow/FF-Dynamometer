@@ -73,7 +73,8 @@ typedef struct __attribute__((packed)) {
   uint8_t  lcd_rotation;
   uint8_t  lcd_invert;
   uint8_t  lcd_bgr;
-  uint8_t  reserved[14];
+  uint8_t  boot_anim_disable;
+  uint8_t  reserved[13];
   uint32_t crc32;
 } DeviceConfig_t;
 

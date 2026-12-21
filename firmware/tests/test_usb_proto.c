@@ -176,11 +176,13 @@ int main(void) {
   g_tx_len = 0U;
   DeviceConfig_t new_cfg = g_cfg;
   new_cfg.backlight_pct = 55U;
+  new_cfg.boot_anim_disable = 1U;
   n = build_frame(USB_CMD_CFG_SET, (const uint8_t *)&new_cfg, sizeof(new_cfg), pkt);
   usb_proto_feed_rx(&proto, pkt, n);
   usb_proto_poll(&proto);
   TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
   TEST_ASSERT_EQ_U32(g_cfg.backlight_pct, 55U);
+  TEST_ASSERT_EQ_U32(g_cfg.boot_anim_disable, 1U);
 
   /* 5. Full OTA flow (600 bytes = 2*256 + 88) */
   uint8_t ota_img[600];

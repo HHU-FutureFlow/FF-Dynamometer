@@ -177,6 +177,10 @@ static void handle_key_event(KeyEvent_t evt) {
             proto_apply_cfg(&g_cfg);
             g_ui.cfg_dirty = true;
             break;
+          case UI_SET_BOOT:
+            g_cfg.boot_anim_disable = g_cfg.boot_anim_disable ? 0U : 1U;
+            g_ui.cfg_dirty = true;
+            break;
           case UI_SET_LOG:
             if (g_flash_ok) g_ui.log_paused = !g_ui.log_paused;
             break;
@@ -237,7 +241,9 @@ int main(void) {
 
   meter_update_cfg(&g_meter, &g_cfg);
   st7789_init(g_cfg.lcd_rotation, g_cfg.lcd_invert, g_cfg.lcd_bgr);
-  ui_boot_play(g_cfg.backlight_pct, read_keys_raw);
+  if (!g_cfg.boot_anim_disable) {
+    ui_boot_play(g_cfg.backlight_pct, read_keys_raw);
+  }
   g_prev_lcd_rot = g_cfg.lcd_rotation;
   g_prev_lcd_inv = g_cfg.lcd_invert;
   g_prev_lcd_bgr = g_cfg.lcd_bgr;

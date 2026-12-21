@@ -291,6 +291,7 @@ static char            g_prev_wave_ymin[16];
 static uint8_t         g_prev_set_item = 0xFFU;
 static bool            g_prev_dirty = false;
 static uint8_t         g_prev_bl = 0xFFU, g_prev_rot = 0xFFU, g_prev_inv = 0xFFU;
+static uint8_t         g_prev_boot_dis = 0xFFU;
 static bool            g_prev_log_paused = false;
 static bool            g_prev_set_toast = false;
 static const char     *g_prev_set_toast_txt = NULL;
@@ -1240,18 +1241,18 @@ static void render_wave_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
 
 static void draw_set_row(uint8_t row, const char *label, const char *val,
                          bool selected, uint8_t bar_pct, uint16_t val_col) {
-  uint16_t y = (uint16_t)(31U + (uint16_t)row * 19U);
+  uint16_t y = (uint16_t)(31U + (uint16_t)row * 17U);
   uint16_t bg = selected ? COLOR_TILE_FILL : COLOR_BLACK;
-  st7789_fill_rect(8U, y, 304U, 18U, bg);
+  st7789_fill_rect(8U, y, 304U, 16U, bg);
   if (selected) {
-    st7789_fill_rect(8U, y, 3U, 18U, COLOR_CYAN);
+    st7789_fill_rect(8U, y, 3U, 16U, COLOR_CYAN);
   }
-  draw_med_str(18U, (uint16_t)(y + 2U), label, selected ? COLOR_WHITE : COLOR_DIM_GRAY, bg);
+  draw_med_str(18U, (uint16_t)(y + 1U), label, selected ? COLOR_WHITE : COLOR_DIM_GRAY, bg);
   if (row == UI_SET_BL) {
-    st7789_draw_progress_bar(136U, (uint16_t)(y + 6U), 116U, 5U, bar_pct, COLOR_ORANGE, COLOR_GRID_DARK);
-    draw_med_right(260U, (uint16_t)(y + 2U), 44U, val, val_col, bg);
+    st7789_draw_progress_bar(136U, (uint16_t)(y + 5U), 116U, 5U, bar_pct, COLOR_ORANGE, COLOR_GRID_DARK);
+    draw_med_right(260U, (uint16_t)(y + 1U), 44U, val, val_col, bg);
   } else {
-    draw_med_right(236U, (uint16_t)(y + 2U), 68U, val, val_col, bg);
+    draw_med_right(236U, (uint16_t)(y + 1U), 68U, val, val_col, bg);
   }
 }
 
@@ -1276,6 +1277,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
       g_prev_bl == cfg->backlight_pct &&
       g_prev_rot == cfg->lcd_rotation &&
       g_prev_inv == cfg->lcd_invert &&
+      g_prev_boot_dis == cfg->boot_anim_disable &&
       g_prev_log_paused == st->log_paused &&
       g_prev_set_toast == toast_on &&
       g_prev_set_toast_txt == toast_txt &&
@@ -1313,6 +1315,9 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
                st->set_item == UI_SET_ROT, 0U, COLOR_WHITE);
   draw_set_row(UI_SET_INV, "COLOR INV", cfg->lcd_invert ? "ON" : "OFF",
                st->set_item == UI_SET_INV, 0U, cfg->lcd_invert ? COLOR_GREEN : COLOR_DIM_GRAY);
+  draw_set_row(UI_SET_BOOT, "BOOT ANIM", cfg->boot_anim_disable ? "OFF" : "ON",
+               st->set_item == UI_SET_BOOT, 0U,
+               cfg->boot_anim_disable ? COLOR_DIM_GRAY : COLOR_GREEN);
   draw_set_row(UI_SET_LOG, "DATA LOG",
                !st->flash_ok ? "NO FLASH" : (st->log_paused ? "STOP" : "ON"),
                st->set_item == UI_SET_LOG, 0U,
@@ -1331,6 +1336,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   g_prev_bl = cfg->backlight_pct;
   g_prev_rot = cfg->lcd_rotation;
   g_prev_inv = cfg->lcd_invert;
+  g_prev_boot_dis = cfg->boot_anim_disable;
   g_prev_log_paused = st->log_paused;
   g_prev_set_toast = toast_on;
   g_prev_set_toast_txt = toast_txt;

@@ -39,10 +39,11 @@ typedef enum {
   UI_SET_BL    = 0,
   UI_SET_ROT   = 1,
   UI_SET_INV   = 2,
-  UI_SET_LOG   = 3,
-  UI_SET_CLR   = 4,
-  UI_SET_EXIT  = 5,
-  UI_SET_COUNT = 6,
+  UI_SET_BOOT  = 3,
+  UI_SET_LOG   = 4,
+  UI_SET_CLR   = 5,
+  UI_SET_EXIT  = 6,
+  UI_SET_COUNT = 7,
 } UiSetItem_t;
 
 typedef struct {

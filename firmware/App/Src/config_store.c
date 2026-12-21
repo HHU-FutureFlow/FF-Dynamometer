@@ -27,6 +27,7 @@ void config_defaults(DeviceConfig_t *cfg) {
   cfg->lcd_rotation = 0U;
   cfg->lcd_invert = 1U;
   cfg->lcd_bgr = 0U;
+  cfg->boot_anim_disable = 0U;
   cfg->crc32 = fw_crc32((const uint8_t *)cfg, offsetof(DeviceConfig_t, crc32));
 }
 
