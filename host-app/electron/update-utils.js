@@ -1,7 +1,6 @@
 'use strict';
 
 const crypto = require('crypto');
-const fs = require('fs');
 const path = require('path');
 const proto = require('./protocol');
 
@@ -78,46 +77,19 @@ function resolveAssetDownloadUrl(asset, updateBaseUrl) {
   return validateSafeUrl(asset.url);
 }
 
-function resolveUpdateMode({ isPackaged, platform, env = {}, macSigned = false }) {
+function resolveUpdateMode({ isPackaged, platform, env = {} }) {
   if (!isPackaged) return 'dev';
   if (platform === 'win32') {
     return env.PORTABLE_EXECUTABLE_FILE ? 'external' : 'auto';
   }
-  if (platform === 'linux') {
-    return env.APPIMAGE ? 'auto' : 'external';
-  }
-  if (platform === 'darwin') {
-    return macSigned ? 'auto' : 'external';
-  }
   return 'external';
 }
 
-function pickPlatformAssetKey({ platform, arch, env = {} }) {
+function pickPlatformAssetKey({ platform, env = {} }) {
   if (platform === 'win32') {
     return env.PORTABLE_EXECUTABLE_FILE ? 'win-x64-portable' : 'win-x64-nsis';
   }
-  if (platform === 'darwin') {
-    return arch === 'arm64' ? 'mac-arm64-dmg' : 'mac-x64-dmg';
-  }
-  if (platform === 'linux') {
-    return env.APPIMAGE ? 'linux-x64-appimage' : 'linux-x64-deb';
-  }
   return null;
-}
-
-function readUpdaterMeta(resourcesPath) {
-  if (!resourcesPath) return { macSigned: false };
-  try {
-    const metaPath = path.join(resourcesPath, 'updater-meta.json');
-    if (!fs.existsSync(metaPath)) return { macSigned: false };
-    const raw = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
-    return {
-      macSigned: Boolean(raw.macSigned),
-      buildTarget: raw.buildTarget || null,
-    };
-  } catch (_) {
-    return { macSigned: false };
-  }
 }
 
 function parseLatestReleaseManifest(raw) {
@@ -320,7 +292,6 @@ module.exports = {
   resolveAssetDownloadUrl,
   resolveUpdateMode,
   pickPlatformAssetKey,
-  readUpdaterMeta,
   parseLatestReleaseManifest,
   parseFirmwareManifest,
   evaluateFirmwareUpdate,

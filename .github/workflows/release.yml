@@ -100,29 +100,9 @@ jobs:
           path: dist-fw/*
 
   host-app:
-    name: Package Host App (${{ matrix.target }}-${{ matrix.arch }})
+    name: Package Host App (win-x64)
     needs: validate
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: win
-            arch: x64
-            cli_flag: --win --x64
-          - os: macos-latest
-            target: mac
-            arch: arm64
-            cli_flag: --mac --arm64
-          - os: macos-15-intel
-            target: mac
-            arch: x64
-            cli_flag: --mac --x64
-          - os: ubuntu-latest
-            target: linux
-            arch: x64
-            cli_flag: --linux --x64
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -130,75 +110,31 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: host-app/package-lock.json
-      - name: Install Linux dependencies for serialport & AppImage
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libudev-dev libfuse2
       - name: Install dependencies
         working-directory: host-app
         run: npm ci
       - name: Run host-app tests
         working-directory: host-app
         run: npm test
-      - name: Prepare signing metadata
-        id: sign
-        shell: bash
-        env:
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          MAC_SIGNED=false
-          if [[ "${{ matrix.target }}" == "mac" && -n "${MAC_CSC_LINK}" && -n "${MAC_CSC_KEY_PASSWORD}" ]]; then
-            MAC_SIGNED=true
-            echo "signed_mac=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "signed_mac=false" >> "${GITHUB_OUTPUT}"
-          fi
-          cat > host-app/build/updater-meta.json <<EOF
-          {
-            "macSigned": ${MAC_SIGNED},
-            "buildTarget": "${{ matrix.target }}-${{ matrix.arch }}"
-          }
-          EOF
-      - name: Build installers with electron-builder
+      - name: Build Windows installers with electron-builder
         working-directory: host-app
         shell: bash
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: |
-          if [[ "${{ matrix.target }}" == "mac" ]]; then
-            if [[ "${{ steps.sign.outputs.signed_mac }}" == "true" ]]; then
-              export CSC_LINK="${MAC_CSC_LINK}"
-              export CSC_KEY_PASSWORD="${MAC_CSC_KEY_PASSWORD}"
-            else
-              export CSC_IDENTITY_AUTO_DISCOVERY=false
-            fi
-          fi
-          npx electron-builder --publish never ${{ matrix.cli_flag }}
+        run: npx electron-builder --publish never --win --x64
       - name: Collect distributable artifacts
         shell: bash
         run: |
           mkdir -p out-artifacts
           shopt -s nullglob
-          for f in host-app/dist/*.exe host-app/dist/*.dmg host-app/dist/*.zip host-app/dist/*.AppImage host-app/dist/*.deb host-app/dist/*.blockmap host-app/dist/*.yml; do
+          for f in host-app/dist/*.exe host-app/dist/*.blockmap host-app/dist/*.yml; do
             cp "$f" out-artifacts/
           done
           ls -lh out-artifacts/
       - uses: actions/upload-artifact@v4
         with:
-          name: release-host-${{ matrix.target }}-${{ matrix.arch }}
+          name: release-host-win-x64
           path: out-artifacts/*
 
   publish:
@@ -215,34 +151,16 @@ jobs:
         with:
           pattern: release-*
           path: downloaded-artifacts
-      - name: Assemble release assets, merge latest-mac.yml & compute SHA256SUMS
+      - name: Assemble release assets & compute SHA256SUMS
         shell: bash
         run: |
           mkdir -p dist-all
           shopt -s nullglob
 
-          # Copy firmware & non-macOS host artifacts
           cp downloaded-artifacts/release-firmware/* dist-all/
           cp downloaded-artifacts/release-host-win-x64/* dist-all/
-          cp downloaded-artifacts/release-host-linux-x64/* dist-all/
 
-          # Copy macOS binaries & blockmaps (without colliding latest-mac.yml)
-          for f in downloaded-artifacts/release-host-mac-arm64/* downloaded-artifacts/release-host-mac-x64/*; do
-            base="$(basename "$f")"
-            if [[ "${base}" != "latest-mac.yml" ]]; then
-              cp "$f" dist-all/
-            fi
-          done
-
-          # Merge latest-mac.yml from arm64 and x64 runners if present
-          MAC_YMLS=()
-          [[ -f downloaded-artifacts/release-host-mac-arm64/latest-mac.yml ]] && MAC_YMLS+=(downloaded-artifacts/release-host-mac-arm64/latest-mac.yml)
-          [[ -f downloaded-artifacts/release-host-mac-x64/latest-mac.yml ]] && MAC_YMLS+=(downloaded-artifacts/release-host-mac-x64/latest-mac.yml)
-          if [[ ${#MAC_YMLS[@]} -gt 0 ]]; then
-            node scripts/merge-mac-yml.mjs --out dist-all/latest-mac.yml "${MAC_YMLS[@]}"
-          fi
-
-          # Generate latest-release.json for external updater mode & mirrors
+          # Generate latest-release.json for portable/external updater mode & mirrors
           node scripts/gen-latest-release.mjs \
             --version "${{ needs.validate.outputs.version }}" \
             --dir dist-all \
@@ -253,7 +171,7 @@ jobs:
           # Generate SHA256SUMS.txt covering all release artifacts
           (
             cd dist-all
-            LC_ALL=C sha256sum *.bin *.exe *.dmg *.zip *.AppImage *.deb *.json *.yml 2>/dev/null | sort -k2 > SHA256SUMS.txt
+            LC_ALL=C sha256sum *.bin *.exe *.json *.yml 2>/dev/null | sort -k2 > SHA256SUMS.txt
           )
 
           # Compose release body containing CHANGELOG update notes + firmware metadata + SHA256SUMS

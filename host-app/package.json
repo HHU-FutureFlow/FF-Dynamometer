@@ -3,6 +3,11 @@
   "version": "1.1.0",
   "description": "FF-Dynamometer Electron Desktop Host Application",
   "author": "Hohai University FutureFlow Hardware Team",
+  "homepage": "https://github.com/HHU-FutureFlow/FF-Dynamometer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/HHU-FutureFlow/FF-Dynamometer.git"
+  },
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

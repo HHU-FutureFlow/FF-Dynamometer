@@ -58,12 +58,8 @@ jobs:
           retention-days: 7
 
   host-app:
-    name: Host App Tests (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
+    name: Host App Tests (windows-latest)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -71,11 +67,6 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: host-app/package-lock.json
-      - name: Install Linux build headers for serialport
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libudev-dev
       - name: Install dependencies
         working-directory: host-app
         run: npm ci

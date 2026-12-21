@@ -173,16 +173,12 @@ async function main() {
     'mirror URL uses flat filename layout'
   );
 
-  // 3. Update mode detection across OS/signing states
+  // 3. Update mode & asset key detection (Windows-only)
   check(resolveUpdateMode({ isPackaged: false, platform: 'win32' }) === 'dev', 'unpackaged is dev');
   check(resolveUpdateMode({ isPackaged: true, platform: 'win32', env: {} }) === 'auto', 'win NSIS is auto');
   check(resolveUpdateMode({ isPackaged: true, platform: 'win32', env: { PORTABLE_EXECUTABLE_FILE: 'x.exe' } }) === 'external', 'win portable is external');
-  check(resolveUpdateMode({ isPackaged: true, platform: 'linux', env: { APPIMAGE: '/a.AppImage' } }) === 'auto', 'linux AppImage is auto');
-  check(resolveUpdateMode({ isPackaged: true, platform: 'linux', env: {} }) === 'external', 'linux deb is external');
-  check(resolveUpdateMode({ isPackaged: true, platform: 'darwin', macSigned: false }) === 'external', 'unsigned macOS is external');
-  check(resolveUpdateMode({ isPackaged: true, platform: 'darwin', macSigned: true }) === 'auto', 'signed macOS is auto');
-  check(pickPlatformAssetKey({ platform: 'darwin', arch: 'arm64' }) === 'mac-arm64-dmg', 'mac arm64 asset key');
-  check(pickPlatformAssetKey({ platform: 'darwin', arch: 'x64' }) === 'mac-x64-dmg', 'mac x64 asset key');
+  check(pickPlatformAssetKey({ platform: 'win32', env: {} }) === 'win-x64-nsis', 'win NSIS asset key');
+  check(pickPlatformAssetKey({ platform: 'win32', env: { PORTABLE_EXECUTABLE_FILE: 'x.exe' } }) === 'win-x64-portable', 'win portable asset key');
 
   // 4. Firmware manifest parsing & evaluation
   const fw = makeFakeFw(2048);
@@ -224,13 +220,13 @@ async function main() {
     notesUrl: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/tag/v1.2.0',
     releaseNotes: 'Notes',
     assets: {
-      'mac-arm64-dmg': {
-        file: 'FF-Dynamometer-1.2.0-mac-arm64.dmg',
-        url: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-Dynamometer-1.2.0-mac-arm64.dmg',
+      'win-x64-portable': {
+        file: 'FF-Dynamometer-1.2.0-win-x64-portable.exe',
+        url: 'https://github.com/HHU-FutureFlow/FF-Dynamometer/releases/download/v1.2.0/FF-Dynamometer-1.2.0-win-x64-portable.exe',
       },
     },
   });
-  check(lr.assets['mac-arm64-dmg'].file === 'FF-Dynamometer-1.2.0-mac-arm64.dmg', 'parseLatestReleaseManifest asset');
+  check(lr.assets['win-x64-portable'].file === 'FF-Dynamometer-1.2.0-win-x64-portable.exe', 'parseLatestReleaseManifest asset');
 
   // 7. Settings persistence
   const tmpCfg = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-settings-'));

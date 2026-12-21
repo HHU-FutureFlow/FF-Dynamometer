@@ -12,7 +12,6 @@ import {
 } from './version.mjs';
 import { extractChangelogSection, buildReleaseBody } from './changelog.mjs';
 import { buildLatestReleaseManifest } from './gen-latest-release.mjs';
-import { mergeLatestMacYmls } from './merge-mac-yml.mjs';
 
 function makeTempRepo(version = '1.1.0', fwHex = '0x00010100') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ff-ver-test-'));
@@ -146,23 +145,19 @@ test('extractChangelogSection and buildReleaseBody include notes and SHA256', ()
   assert.match(body, /0xAABBCCDD/);
 });
 
-test('buildLatestReleaseManifest maps all target platform assets', () => {
+test('buildLatestReleaseManifest maps Windows target assets', () => {
   const manifest = buildLatestReleaseManifest({
     version: '1.2.0',
     files: [
       'FF-Dynamometer-1.2.0-win-x64.exe',
       'FF-Dynamometer-1.2.0-win-x64-portable.exe',
-      'FF-Dynamometer-1.2.0-mac-arm64.dmg',
-      'FF-Dynamometer-1.2.0-mac-x64.dmg',
-      'FF-Dynamometer-1.2.0-linux-x64.AppImage',
-      'FF-Dynamometer-1.2.0-linux-x64.deb',
       'latest.yml',
     ],
     releaseDate: '2026-12-21',
     releaseNotes: 'Test notes',
   });
   assert.equal(manifest.version, '1.2.0');
-  assert.equal(Object.keys(manifest.assets).length, 6);
+  assert.equal(Object.keys(manifest.assets).length, 2);
   assert.equal(
     manifest.assets['win-x64-portable'].file,
     'FF-Dynamometer-1.2.0-win-x64-portable.exe'
@@ -171,35 +166,4 @@ test('buildLatestReleaseManifest maps all target platform assets', () => {
     manifest.assets['win-x64-nsis'].file,
     'FF-Dynamometer-1.2.0-win-x64.exe'
   );
-  assert.equal(manifest.assets['mac-arm64-dmg'].file, 'FF-Dynamometer-1.2.0-mac-arm64.dmg');
-  assert.equal(manifest.assets['linux-x64-appimage'].file, 'FF-Dynamometer-1.2.0-linux-x64.AppImage');
-});
-
-test('mergeLatestMacYmls combines arm64 and x64 entries without duplicates', () => {
-  const arm = `version: 1.2.0
-files:
-  - url: FF-Dynamometer-1.2.0-mac-arm64.zip
-    sha512: AAAA==
-    size: 100
-path: FF-Dynamometer-1.2.0-mac-arm64.zip
-sha512: AAAA==
-releaseDate: '2026-12-21T10:00:00.000Z'
-`;
-  const x64 = `version: 1.2.0
-files:
-  - url: FF-Dynamometer-1.2.0-mac-x64.zip
-    sha512: BBBB==
-    size: 120
-  - url: FF-Dynamometer-1.2.0-mac-arm64.zip
-    sha512: AAAA==
-    size: 100
-path: FF-Dynamometer-1.2.0-mac-x64.zip
-sha512: BBBB==
-releaseDate: '2026-12-21T10:05:00.000Z'
-`;
-  const merged = mergeLatestMacYmls([arm, x64]);
-  assert.match(merged, /version: 1\.2\.0/);
-  assert.equal((merged.match(/mac-arm64\.zip/g) || []).length, 2); // 1 in files + 1 in path
-  assert.match(merged, /mac-x64\.zip/);
-  assert.match(merged, /sha512: BBBB==/);
 });

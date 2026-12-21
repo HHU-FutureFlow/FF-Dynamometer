@@ -9,7 +9,6 @@ const {
   resolveAssetDownloadUrl,
   resolveUpdateMode,
   pickPlatformAssetKey,
-  readUpdaterMeta,
   parseLatestReleaseManifest,
 } = require('./update-utils');
 
@@ -60,12 +59,10 @@ class AppUpdaterService {
   constructor({ app, emitStatus }) {
     this.app = app;
     this.emitStatus = emitStatus;
-    this.meta = readUpdaterMeta(process.resourcesPath);
     this.mode = resolveUpdateMode({
       isPackaged: app.isPackaged,
       platform: process.platform,
       env: process.env,
-      macSigned: this.meta.macSigned,
     });
     this.settings = loadSettings(app.getPath('userData'));
     this.autoUpdater = null;

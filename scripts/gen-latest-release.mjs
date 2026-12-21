@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Generate latest-release.json describing packaged host-app installers so
- * non-auto-updating installs (unsigned macOS, Windows portable, Linux .deb)
- * and custom flat mirrors can check for updates without hitting GitHub API limits.
+ * Generate latest-release.json describing packaged Windows host-app installers so
+ * non-auto-updating installs (Windows portable) and custom flat mirrors can check
+ * for updates without hitting GitHub API limits.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,10 +14,6 @@ const __filename = fileURLToPath(import.meta.url);
 const ASSET_MATCHERS = [
   { key: 'win-x64-portable', re: /-win-x64-portable\.exe$/i },
   { key: 'win-x64-nsis', re: /-win-x64\.exe$/i },
-  { key: 'mac-arm64-dmg', re: /-mac-arm64\.dmg$/i },
-  { key: 'mac-x64-dmg', re: /-mac-x64\.dmg$/i },
-  { key: 'linux-x64-appimage', re: /-linux-x64\.AppImage$/i },
-  { key: 'linux-x64-deb', re: /-linux-x64\.deb$/i },
 ];
 
 export function buildLatestReleaseManifest({
