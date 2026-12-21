@@ -28,6 +28,16 @@ contextBridge.exposeInMainWorld('ffApi', {
   startOta: (filePath, versionStr) => ipcRenderer.invoke('ota:start', { filePath, versionStr }),
   exportData: (defaultName, content, format) => ipcRenderer.invoke('file:export', { defaultName, content, format }),
 
+  // App & firmware update checks
+  getAppInfo: () => ipcRenderer.invoke('app:getInfo'),
+  saveUpdateSettings: (partial) => ipcRenderer.invoke('update:saveSettings', partial),
+  checkAppUpdate: (opts) => ipcRenderer.invoke('update:checkApp', opts),
+  downloadAppUpdate: () => ipcRenderer.invoke('update:downloadApp'),
+  installAppUpdate: () => ipcRenderer.invoke('update:installApp'),
+  openExternalUrl: (url) => ipcRenderer.invoke('update:openExternal', url),
+  checkFirmwareUpdate: (deviceInfo) => ipcRenderer.invoke('fw:checkUpdate', deviceInfo),
+  downloadFirmwareUpdate: (manifest) => ipcRenderer.invoke('fw:downloadUpdate', manifest),
+
   // Events
   onLive: (cb) => {
     const h = (_e, data) => cb(data);
@@ -58,5 +68,15 @@ contextBridge.exposeInMainWorld('ffApi', {
     const h = (_e, data) => cb(data);
     ipcRenderer.on('event:otaProgress', h);
     return () => ipcRenderer.removeListener('event:otaProgress', h);
+  },
+  onAppUpdate: (cb) => {
+    const h = (_e, data) => cb(data);
+    ipcRenderer.on('event:appUpdate', h);
+    return () => ipcRenderer.removeListener('event:appUpdate', h);
+  },
+  onFwUpdateProgress: (cb) => {
+    const h = (_e, data) => cb(data);
+    ipcRenderer.on('event:fwUpdateProgress', h);
+    return () => ipcRenderer.removeListener('event:fwUpdateProgress', h);
   },
 });

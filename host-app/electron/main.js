@@ -2,12 +2,16 @@
 
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, nativeTheme, shell } = require('electron');
 const proto = require('./protocol');
 const { SerialManager } = require('./serial-manager');
 const { inspectFirmwareFile, runOtaUpdate } = require('./ota-service');
+const { AppUpdaterService } = require('./app-updater');
+const { checkFirmwareUpdate, downloadAndVerifyFirmware } = require('./fw-update-service');
+const { validateSafeUrl } = require('./update-utils');
 
 let mainWindow = null;
+let appUpdater = null;
 const serial = new SerialManager();
 
 function sendToRenderer(channel, data) {
@@ -193,6 +197,51 @@ ipcMain.handle('ota:start', async (_evt, { filePath, versionStr }) => {
   });
 });
 
+// App info & OTA updates
+ipcMain.handle('app:getInfo', async () => appUpdater.getAppInfo());
+
+ipcMain.handle('update:saveSettings', async (_evt, partial) => {
+  return appUpdater.updateSettings(partial);
+});
+
+ipcMain.handle('update:checkApp', async (_evt, opts) => {
+  return appUpdater.checkForUpdates({ silent: Boolean(opts && opts.silent) });
+});
+
+ipcMain.handle('update:downloadApp', async () => appUpdater.downloadUpdate());
+
+ipcMain.handle('update:installApp', async () => {
+  appUpdater.quitAndInstall();
+  return { ok: true };
+});
+
+ipcMain.handle('update:openExternal', async (_evt, url) => {
+  const safe = validateSafeUrl(url);
+  await shell.openExternal(safe);
+  return { ok: true };
+});
+
+// Firmware cloud update check & verified download
+ipcMain.handle('fw:checkUpdate', async (_evt, deviceInfo) => {
+  const info = appUpdater.getAppInfo();
+  return checkFirmwareUpdate({
+    deviceInfo: deviceInfo || null,
+    hostVersion: info.version,
+    updateBaseUrl: info.settings.updateBaseUrl,
+  });
+});
+
+ipcMain.handle('fw:downloadUpdate', async (_evt, manifest) => {
+  const info = appUpdater.getAppInfo();
+  const cacheDir = path.join(app.getPath('userData'), 'firmware-cache');
+  return downloadAndVerifyFirmware({
+    manifest,
+    cacheDir,
+    updateBaseUrl: info.settings.updateBaseUrl,
+    onProgress: (p) => sendToRenderer('event:fwUpdateProgress', p),
+  });
+});
+
 ipcMain.handle('file:export', async (_evt, { defaultName, content, format }) => {
   const ext = format === 'json' ? 'json' : 'csv';
   const res = await dialog.showSaveDialog(mainWindow, {
@@ -206,7 +255,12 @@ ipcMain.handle('file:export', async (_evt, { defaultName, content, format }) => 
 });
 
 app.whenReady().then(() => {
+  appUpdater = new AppUpdaterService({
+    app,
+    emitStatus: (status) => sendToRenderer('event:appUpdate', status),
+  });
   createWindow();
+  appUpdater.scheduleStartupCheck(3000);
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

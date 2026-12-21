@@ -52,6 +52,10 @@
     otaFile: null,
     rawLines: [],
     lastPoint: null,
+    appInfo: null,
+    appUpdate: null,
+    deviceInfo: null,
+    fwUpdate: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -248,6 +252,7 @@
     }
 
     if (!connected) {
+      state.deviceInfo = null;
       setGlobalBadge('offline', 'OFFLINE');
       $('sb-conn').textContent = '未连接';
       $('sb-fw').textContent = '--';
@@ -255,6 +260,7 @@
       $('sb-flash').textContent = '--';
       $('sb-logs').textContent = '--';
       liveChart.setEmptyText('未连接设备 — 请在顶部选择串口并点击连接');
+      $('ota-nav-badge').hidden = true;
     } else {
       setGlobalBadge('run', 'ONLINE');
       $('sb-conn').textContent = `${portPath || 'USB'} · 115200 8N1`;
@@ -309,10 +315,15 @@
       toast(`已连接 ${res.portPath}`, 'ok');
 
       const info = await window.ffApi.getInfo();
+      state.deviceInfo = info;
       $('sb-fw').textContent = info.fwVersion;
       $('sb-bl').textContent = info.blVersion;
       $('sb-flash').textContent = info.flashOk ? info.jedecHex : 'ERR';
       $('sb-logs').textContent = String(info.logCount);
+
+      if (state.appInfo && state.appInfo.settings && state.appInfo.settings.autoCheckUpdates) {
+        checkCloudFirmware({ silent: true });
+      }
 
       const cfg = await window.ffApi.getConfig();
       applyCfgToForm(cfg);
@@ -964,6 +975,267 @@
     writeOtaLog(p.stage, p.stage.toUpperCase(), p.message, isData);
   });
 
+  // ==================== App OTA & Firmware Update Detection ====================
+  function renderAppUpdateState(u) {
+    if (!u) return;
+    state.appUpdate = u;
+    const box = $('app-update-box');
+    const statusEl = $('au-status');
+    const progEl = $('au-progress');
+    const checkBtn = $('btn-app-check');
+    const actBtn = $('btn-app-update-action');
+
+    box.dataset.state = u.state || 'idle';
+    $('au-ver').textContent = `上位机 v${u.currentVersion || '--'}`;
+    progEl.hidden = u.state !== 'downloading';
+    if (u.state === 'downloading') progEl.value = u.progress || 0;
+
+    checkBtn.disabled = u.state === 'checking' || u.state === 'downloading';
+    actBtn.hidden = true;
+    actBtn.disabled = false;
+
+    if (u.state === 'idle') {
+      statusEl.textContent = u.mode === 'dev' ? '开发模式 · 仅检测版本' : '未检查更新';
+    } else if (u.state === 'checking') {
+      statusEl.textContent = '正在检查更新...';
+    } else if (u.state === 'up-to-date') {
+      statusEl.textContent = `已是最新 (v${u.version || u.currentVersion})`;
+    } else if (u.state === 'available') {
+      statusEl.textContent = `发现新版 v${u.version}`;
+      actBtn.hidden = false;
+      actBtn.textContent = u.mode === 'auto' ? '下载更新' : '前往下载';
+    } else if (u.state === 'downloading') {
+      statusEl.textContent = `下载中 ${u.progress || 0}%`;
+    } else if (u.state === 'downloaded') {
+      statusEl.textContent = `v${u.version} 已就绪`;
+      actBtn.hidden = false;
+      actBtn.textContent = '重启安装';
+    } else if (u.state === 'error') {
+      statusEl.textContent = u.error || '检查更新失败';
+    }
+  }
+
+  function renderFwUpdateBanner(result, errorMsg = null) {
+    const banner = $('fw-update-banner');
+    const badge = $('fwu-badge');
+    const desc = $('fwu-desc');
+    const dlBtn = $('btn-fw-download');
+    const notesBtn = $('btn-fw-notes');
+    const navBadge = $('ota-nav-badge');
+
+    if (errorMsg) {
+      banner.dataset.state = 'error';
+      badge.dataset.tone = 'err';
+      badge.textContent = '检测失败';
+      desc.textContent = errorMsg;
+      dlBtn.hidden = true;
+      notesBtn.hidden = true;
+      navBadge.hidden = true;
+      return;
+    }
+
+    if (!result || !result.manifest || !result.evaluation) return;
+    state.fwUpdate = result;
+    const { manifest, evaluation } = result;
+    notesBtn.hidden = !manifest.notesUrl;
+
+    if (evaluation.state === 'update-available') {
+      banner.dataset.state = 'update-available';
+      badge.dataset.tone = 'accent';
+      badge.textContent = `发现 v${evaluation.latestVersion}`;
+      desc.textContent = `当前设备 v${evaluation.currentVersion} (BL v${evaluation.blVersion || '?'}) → 最新 v${evaluation.latestVersion} (${manifest.ota.size.toLocaleString()} B · CRC32 ${manifest.ota.crc32})`;
+      dlBtn.hidden = false;
+      dlBtn.disabled = false;
+      navBadge.hidden = false;
+    } else if (evaluation.state === 'incompatible') {
+      banner.dataset.state = 'incompatible';
+      badge.dataset.tone = 'warn';
+      badge.textContent = '存在兼容限制';
+      desc.textContent = evaluation.reason;
+      dlBtn.hidden = true;
+      navBadge.hidden = true;
+    } else if (evaluation.state === 'up-to-date') {
+      banner.dataset.state = 'up-to-date';
+      badge.dataset.tone = 'ok';
+      badge.textContent = '已是最新';
+      desc.textContent = `当前设备固件 v${evaluation.currentVersion} 已是最新发布版本。`;
+      dlBtn.hidden = true;
+      navBadge.hidden = true;
+    } else if (evaluation.state === 'ahead') {
+      banner.dataset.state = 'ahead';
+      badge.dataset.tone = 'neutral';
+      badge.textContent = '本地超前';
+      desc.textContent = evaluation.reason;
+      dlBtn.hidden = true;
+      navBadge.hidden = true;
+    } else {
+      banner.dataset.state = 'idle';
+      badge.dataset.tone = 'neutral';
+      badge.textContent = `最新 v${manifest.version}`;
+      desc.textContent = `云端最新固件 v${manifest.version} (${manifest.ota.size.toLocaleString()} B)，连接设备后可自动对比，也可直接下载载入。`;
+      dlBtn.hidden = false;
+      dlBtn.disabled = false;
+      navBadge.hidden = true;
+    }
+  }
+
+  async function checkCloudFirmware({ silent = false } = {}) {
+    const checkBtn = $('btn-fw-check');
+    checkBtn.disabled = true;
+    if (!silent) {
+      $('fwu-badge').dataset.tone = 'neutral';
+      $('fwu-badge').textContent = '检测中...';
+      $('fwu-desc').textContent = '正在拉取 firmware-manifest.json...';
+    }
+    try {
+      const payload = state.deviceInfo
+        ? { fwVersion: state.deviceInfo.fwVersion, blVersion: state.deviceInfo.blVersion }
+        : null;
+      const res = await window.ffApi.checkFirmwareUpdate(payload);
+      renderFwUpdateBanner(res);
+      if (!silent) {
+        if (res.evaluation.state === 'update-available') {
+          toast(`发现新固件 v${res.evaluation.latestVersion}`, 'info');
+        } else if (res.evaluation.state === 'up-to-date') {
+          toast('设备固件已是最新版本', 'ok');
+        }
+      }
+    } catch (err) {
+      if (!silent) {
+        renderFwUpdateBanner(null, `检查固件更新失败: ${err.message}`);
+        toast(`检查固件更新失败: ${err.message}`, 'err');
+      }
+    } finally {
+      checkBtn.disabled = false;
+    }
+  }
+
+  async function initAppInfo() {
+    try {
+      const info = await window.ffApi.getAppInfo();
+      state.appInfo = info;
+      $('brand-ver').textContent = `v${info.version} · DC Meter`;
+      if (!$('ota-version').dataset.userEdited) {
+        $('ota-version').value = `v${info.version}`;
+      }
+      renderAppUpdateState(info.updateState);
+      const modeNames = {
+        auto: '自动原地更新 (electron-updater)',
+        external: '外链下载提示 (未签名 macOS / Portable / deb)',
+        dev: '开发模式 (仅检查版本)',
+      };
+      $('upd-mode-info').textContent = `平台: ${info.platform}/${info.arch} · 模式: ${modeNames[info.updateMode] || info.updateMode}`;
+    } catch (err) {
+      console.warn('initAppInfo failed:', err);
+    }
+  }
+
+  $('ota-version').addEventListener('input', () => {
+    $('ota-version').dataset.userEdited = '1';
+  });
+
+  $('btn-app-check').addEventListener('click', async () => {
+    try {
+      const res = await window.ffApi.checkAppUpdate({ silent: false });
+      if (res.state === 'available') {
+        toast(`发现上位机新版 v${res.version}`, 'info');
+      } else if (res.state === 'up-to-date') {
+        toast('上位机已是最新版本', 'ok');
+      } else if (res.state === 'error') {
+        toast(res.error || '检查更新失败', 'err');
+      }
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('btn-app-update-action').addEventListener('click', async () => {
+    const u = state.appUpdate;
+    if (!u) return;
+    try {
+      if (u.state === 'downloaded') {
+        await window.ffApi.installAppUpdate();
+      } else if (u.state === 'available') {
+        if (u.mode === 'auto') {
+          await window.ffApi.downloadAppUpdate();
+        } else if (u.downloadUrl || u.releaseUrl) {
+          await window.ffApi.openExternalUrl(u.downloadUrl || u.releaseUrl);
+        }
+      }
+    } catch (err) {
+      toast(`操作失败: ${err.message}`, 'err');
+    }
+  });
+
+  const updDialog = $('dialog-update-settings');
+  $('btn-update-settings').addEventListener('click', async () => {
+    if (state.appInfo && state.appInfo.settings) {
+      $('upd-auto-check').checked = state.appInfo.settings.autoCheckUpdates !== false;
+      $('upd-base-url').value = state.appInfo.settings.updateBaseUrl || '';
+    }
+    updDialog.showModal();
+  });
+
+  $('btn-upd-cancel').addEventListener('click', () => updDialog.close());
+
+  $('form-update-settings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const saved = await window.ffApi.saveUpdateSettings({
+        autoCheckUpdates: $('upd-auto-check').checked,
+        updateBaseUrl: $('upd-base-url').value.trim(),
+      });
+      if (state.appInfo) state.appInfo.settings = saved;
+      updDialog.close();
+      toast('更新设置已保存', 'ok');
+    } catch (err) {
+      toast(`保存失败: ${err.message}`, 'err');
+    }
+  });
+
+  $('btn-fw-check').addEventListener('click', () => checkCloudFirmware({ silent: false }));
+
+  $('btn-fw-notes').addEventListener('click', async () => {
+    const url = state.fwUpdate && state.fwUpdate.manifest && state.fwUpdate.manifest.notesUrl;
+    if (!url) return;
+    try {
+      await window.ffApi.openExternalUrl(url);
+    } catch (err) {
+      toast(err.message, 'err');
+    }
+  });
+
+  $('btn-fw-download').addEventListener('click', async () => {
+    if (!state.fwUpdate || !state.fwUpdate.manifest) return;
+    const dlBtn = $('btn-fw-download');
+    const prog = $('fwu-progress');
+    dlBtn.disabled = true;
+    prog.hidden = false;
+    prog.value = 0;
+    try {
+      const fileInfo = await window.ffApi.downloadFirmwareUpdate(state.fwUpdate.manifest);
+      setOtaFileInfo(fileInfo);
+      $('ota-version').value = fileInfo.version;
+      writeOtaLog('ok', 'SHA256', `${fileInfo.sha256} (Verified)`);
+      toast(`已下载并校验固件 ${fileInfo.version}，确认后点击「开始升级」`, 'ok');
+    } catch (err) {
+      toast(`下载固件失败: ${err.message}`, 'err');
+      writeOtaLog('err', 'DL', err.message);
+    } finally {
+      dlBtn.disabled = false;
+      prog.hidden = true;
+    }
+  });
+
+  window.ffApi.onAppUpdate(renderAppUpdateState);
+
+  window.ffApi.onFwUpdateProgress((p) => {
+    const prog = $('fwu-progress');
+    prog.hidden = false;
+    prog.value = p.pct || 0;
+  });
+
   // Init
+  initAppInfo();
   refreshPorts();
 })();

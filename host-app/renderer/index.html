@@ -21,7 +21,7 @@
         </div>
         <div class="brand-meta">
           <div class="brand-name">FF-Dynamometer</div>
-          <div class="brand-ver">v1.1.0 · DC Meter</div>
+          <div class="brand-ver" id="brand-ver">DC Meter</div>
         </div>
       </div>
 
@@ -55,6 +55,7 @@
             <path d="M3 12.2v1.6a1.4 1.4 0 0 0 1.4 1.4h9.2a1.4 1.4 0 0 0 1.4-1.4v-1.6"/>
           </svg>
           <span>固件升级</span>
+          <span class="nav-badge-dot" id="ota-nav-badge" hidden aria-label="发现新固件"></span>
         </button>
         <button type="button" class="nav-item" role="tab" id="tab-console" aria-selected="false" data-view="console">
           <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -75,6 +76,24 @@
           <div class="di-row"><span>引导程序</span><strong id="sb-bl">--</strong></div>
           <div class="di-row"><span>外部 Flash</span><strong id="sb-flash">--</strong></div>
           <div class="di-row"><span>日志条数</span><strong id="sb-logs">--</strong></div>
+        </div>
+
+        <div class="app-update-box" id="app-update-box" data-state="idle" aria-label="应用更新">
+          <div class="au-head">
+            <span class="au-ver" id="au-ver">上位机 --</span>
+            <button type="button" class="au-icon-btn" id="btn-update-settings" title="更新与镜像源设置" aria-label="更新与镜像源设置">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.2"/>
+                <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/>
+              </svg>
+            </button>
+          </div>
+          <div class="au-status" id="au-status">未检查更新</div>
+          <progress id="au-progress" class="au-progress" max="100" value="0" hidden aria-label="上位机更新下载进度"></progress>
+          <div class="au-actions">
+            <button type="button" class="ctrl ctrl-sm au-btn" id="btn-app-check">检查更新</button>
+            <button type="button" class="ctrl ctrl-sm ctrl-primary au-btn" id="btn-app-update-action" hidden>更新</button>
+          </div>
         </div>
 
         <button type="button" class="theme-btn" id="btn-theme" title="切换深色/浅色外观" aria-label="切换深色/浅色外观">
@@ -445,6 +464,22 @@
             <span class="tag-mono">MAX 60 KB</span>
           </div>
 
+          <article class="surface fw-update-banner" id="fw-update-banner" data-state="idle">
+            <div class="fwu-main">
+              <div class="fwu-title-row">
+                <strong class="fwu-title">云端固件更新检测</strong>
+                <span class="fwu-badge" id="fwu-badge" data-tone="neutral">未检测</span>
+              </div>
+              <div class="fwu-desc" id="fwu-desc">点击「检查更新」或连接设备后自动检测 GitHub Release 中的最新功率计固件。</div>
+              <progress id="fwu-progress" class="fwu-progress" max="100" value="0" hidden aria-label="固件下载进度"></progress>
+            </div>
+            <div class="fwu-actions">
+              <button type="button" class="ctrl ctrl-sm" id="btn-fw-notes" hidden>更新日志</button>
+              <button type="button" class="ctrl ctrl-sm" id="btn-fw-check">检查更新</button>
+              <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-fw-download" hidden>下载并载入 OTA</button>
+            </div>
+          </article>
+
           <article class="surface ota-card">
             <div class="ota-drop" id="ota-dropzone" data-has-file="false">
               <div class="ota-drop-icon" aria-hidden="true">
@@ -606,6 +641,26 @@
     <form method="dialog" class="dlg-actions">
       <button type="submit" value="cancel" class="ctrl" autofocus>取消</button>
       <button type="submit" value="confirm" class="ctrl ctrl-danger">确认清空</button>
+    </form>
+  </dialog>
+
+  <!-- Update Settings Dialog -->
+  <dialog id="dialog-update-settings" class="modal-dialog modal-dialog-wide" aria-labelledby="dlg-upd-title">
+    <h1 id="dlg-upd-title" class="dlg-title">更新与镜像源设置</h1>
+    <form id="form-update-settings" class="upd-form">
+      <label class="check-row">
+        <input type="checkbox" id="upd-auto-check" checked />
+        <span><strong>自动检查更新</strong><small>启动时与连接功率计后后台静默检查新版本</small></span>
+      </label>
+      <label class="upd-field">
+        <span class="form-label">自定义更新源 Base URL<small>留空默认直连 GitHub Releases；如需国内镜像，请填入与 <code>releases/latest/download</code> 结构一致的 HTTPS 目录地址</small></span>
+        <input type="url" id="upd-base-url" class="ctrl mono" placeholder="https://mirror.example.com/.../releases/latest/download" />
+      </label>
+      <div class="upd-meta-line" id="upd-mode-info">模式: --</div>
+      <div class="dlg-actions">
+        <button type="button" class="ctrl" id="btn-upd-cancel">取消</button>
+        <button type="submit" class="ctrl ctrl-primary">保存设置</button>
+      </div>
     </form>
   </dialog>
 
