@@ -33,6 +33,37 @@ pub mod status {
     pub const FLASH_ERR: u8 = 0x05;
 }
 
+pub mod boot_anim_flags {
+    pub const DIS_STARS: u8 = 1 << 0;
+    pub const DIS_CURTAIN: u8 = 1 << 1;
+    pub const DIS_SHIMMER: u8 = 1 << 2;
+    pub const DIS_TF_LOGO: u8 = 1 << 3;
+    pub const MASK: u8 = 0x0F;
+}
+
+pub mod ui_anim_flags {
+    pub const DIS_ALL: u8 = 1 << 0;
+    pub const DIS_WIPE: u8 = 1 << 1;
+    pub const DIS_PIPS: u8 = 1 << 2;
+    pub const DIS_CHROME: u8 = 1 << 3;
+    pub const DIS_BARS: u8 = 1 << 4;
+    pub const DIS_SLIDE: u8 = 1 << 5;
+    pub const DIS_LIST: u8 = 1 << 6;
+    pub const DIS_TOAST: u8 = 1 << 7;
+}
+
+pub mod anim_speed {
+    pub const NORMAL: u8 = 0;
+    pub const FAST: u8 = 1;
+    pub const SLOW: u8 = 2;
+}
+
+pub mod boot_anim_hold {
+    pub const NORMAL: u8 = 0;
+    pub const SHORT: u8 = 1;
+    pub const LONG: u8 = 2;
+}
+
 pub fn status_name(code: u8) -> &'static str {
     match code {
         status::OK => "OK",
@@ -437,6 +468,14 @@ pub struct DeviceConfig {
     #[serde(default)]
     pub boot_anim_disable: u8,
     #[serde(default)]
+    pub boot_anim_flags: u8,
+    #[serde(default)]
+    pub ui_anim_flags: u8,
+    #[serde(default)]
+    pub anim_speed: u8,
+    #[serde(default)]
+    pub boot_anim_hold: u8,
+    #[serde(default)]
     pub crc32: u32,
 }
 
@@ -494,6 +533,10 @@ pub fn decode_config(payload: &[u8]) -> Result<DeviceConfig, String> {
         lcd_invert: b[44],
         lcd_bgr: b[45],
         boot_anim_disable: b[46],
+        boot_anim_flags: b[47] & boot_anim_flags::MASK,
+        ui_anim_flags: b[48],
+        anim_speed: if b[49] <= anim_speed::SLOW { b[49] } else { anim_speed::NORMAL },
+        boot_anim_hold: if b[50] <= boot_anim_hold::LONG { b[50] } else { boot_anim_hold::NORMAL },
         crc32: read_u32_le(b, 60),
     })
 }
@@ -517,6 +560,10 @@ pub fn encode_config(cfg: &DeviceConfig) -> [u8; 64] {
     b[44] = u8::from(cfg.lcd_invert != 0);
     b[45] = u8::from(cfg.lcd_bgr != 0);
     b[46] = u8::from(cfg.boot_anim_disable != 0);
+    b[47] = cfg.boot_anim_flags & boot_anim_flags::MASK;
+    b[48] = cfg.ui_anim_flags;
+    b[49] = if cfg.anim_speed <= anim_speed::SLOW { cfg.anim_speed } else { anim_speed::NORMAL };
+    b[50] = if cfg.boot_anim_hold <= boot_anim_hold::LONG { cfg.boot_anim_hold } else { boot_anim_hold::NORMAL };
     let crc = crc32_ieee(&b[0..60]);
     b[60..64].copy_from_slice(&crc.to_le_bytes());
     b
@@ -586,16 +633,28 @@ mod tests {
             lcd_invert: 1,
             lcd_bgr: 0,
             boot_anim_disable: 1,
+            boot_anim_flags: boot_anim_flags::DIS_STARS | boot_anim_flags::DIS_SHIMMER,
+            ui_anim_flags: ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST,
+            anim_speed: anim_speed::FAST,
+            boot_anim_hold: boot_anim_hold::SHORT,
             crc32: 0,
         };
         let enc = encode_config(&cfg);
         assert_eq!(enc[46], 1);
+        assert_eq!(enc[47], boot_anim_flags::DIS_STARS | boot_anim_flags::DIS_SHIMMER);
+        assert_eq!(enc[48], ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST);
+        assert_eq!(enc[49], anim_speed::FAST);
+        assert_eq!(enc[50], boot_anim_hold::SHORT);
         let mut with_status = vec![0u8];
         with_status.extend_from_slice(&enc);
         let dec = decode_config(&with_status).unwrap();
         assert_eq!(dec.backlight_pct, 70);
         assert_eq!(dec.lcd_rotation, 1);
         assert_eq!(dec.boot_anim_disable, 1);
+        assert_eq!(dec.boot_anim_flags, boot_anim_flags::DIS_STARS | boot_anim_flags::DIS_SHIMMER);
+        assert_eq!(dec.ui_anim_flags, ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST);
+        assert_eq!(dec.anim_speed, anim_speed::FAST);
+        assert_eq!(dec.boot_anim_hold, boot_anim_hold::SHORT);
         assert_eq!(dec.ovp_mv, 28_500);
         assert_eq!(dec.otp_01c, 550);
         assert_eq!(dec.v_offset_mv, -12);

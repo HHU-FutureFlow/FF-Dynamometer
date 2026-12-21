@@ -163,14 +163,32 @@ fn draw_button(
 }
 
 fn draw_toggle(app: &mut App, g: &mut Gfx, t: &Theme, cx: f32, cy: f32, pos: f32, action: Action, key: u32) {
+    draw_toggle_en(app, g, t, cx, cy, pos, action, key, true);
+}
+
+fn draw_toggle_en(
+    app: &mut App,
+    g: &mut Gfx,
+    t: &Theme,
+    cx: f32,
+    cy: f32,
+    pos: f32,
+    action: Action,
+    key: u32,
+    enabled: bool,
+) {
+    let alpha = if enabled { 1.0 } else { 0.42 };
     let r = Rect::new(cx, cy - 10.0, 38.0, 20.0);
     let track = t.bg_surface_2.lerp(t.accent, pos);
-    g.fill_round(r, 10.0, track);
-    g.stroke_round(r.inset(0.5), 10.0, t.border_strong.lerp(t.accent, pos), 1.0);
+    g.fill_round(r, 10.0, track.with_a(track.3 * alpha));
+    let brd = t.border_strong.lerp(t.accent, pos);
+    g.stroke_round(r.inset(0.5), 10.0, brd.with_a(brd.3 * alpha), 1.0);
     let kx = r.x + 10.0 + pos * 18.0;
-    g.fill_circle(kx, cy + 0.8, 7.5, Rgba(0.0, 0.0, 0.0, 0.18));
-    g.fill_circle(kx, cy, 7.2, Rgba::hex(0xFFFFFF, 1.0));
-    push_hit(app, r.inset(-4.0), action, key);
+    g.fill_circle(kx, cy + 0.8, 7.5, Rgba(0.0, 0.0, 0.0, 0.18 * alpha));
+    g.fill_circle(kx, cy, 7.2, Rgba::hex(0xFFFFFF, alpha));
+    if enabled {
+        push_hit(app, r.inset(-4.0), action, key);
+    }
 }
 
 fn draw_field(
@@ -1102,15 +1120,15 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 
     let cy = top_bar.y + top_bar.h + gap;
     let cw = (area.w - gap * 2.0) / 3.0;
-    let ch = 330.0;
+    let ch = 286.0;
     let field_w = (cw * 0.42).clamp(96.0, 128.0);
     let label_w = (cw - field_w - 40.0).max(80.0);
 
     // Card 1: Calibration
     let c1 = Rect::new(area.x, cy, cw, ch);
     g.draw_card(c1, 11.0, t);
-    g.text("采样校准", Rect::new(c1.x + 16.0, c1.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c1.x + 16.0, c1.y + 40.0, c1.x + cw - 16.0, c1.y + 40.0, t.border.with_a(0.75), 1.0);
+    g.text("采样校准", Rect::new(c1.x + 16.0, c1.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c1.x + 16.0, c1.y + 38.0, c1.x + cw - 16.0, c1.y + 38.0, t.border.with_a(0.75), 1.0);
     let cal_rows = [
         ("分流电阻 (μΩ)", FieldId::CfgShunt, 410u32),
         ("电压增益 (ppm)", FieldId::CfgVg, 411),
@@ -1119,7 +1137,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("电流偏置 (mA)", FieldId::CfgIo, 414),
     ];
     for (i, (lbl, fid, key)) in cal_rows.iter().enumerate() {
-        let yy = c1.y + 56.0 + i as f32 * 50.0;
+        let yy = c1.y + 52.0 + i as f32 * 44.0;
         g.text(lbl, Rect::new(c1.x + 16.0, yy, label_w, 30.0), 12.0, 0, false, 0, t.text_muted);
         draw_field(app, g, t, Rect::new(c1.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
     }
@@ -1127,8 +1145,8 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     // Card 2: Protection
     let c2 = Rect::new(area.x + cw + gap, cy, cw, ch);
     g.draw_card(c2, 11.0, t);
-    g.text("保护阈值", Rect::new(c2.x + 16.0, c2.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c2.x + 16.0, c2.y + 40.0, c2.x + cw - 16.0, c2.y + 40.0, t.border.with_a(0.75), 1.0);
+    g.text("保护阈值", Rect::new(c2.x + 16.0, c2.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c2.x + 16.0, c2.y + 38.0, c2.x + cw - 16.0, c2.y + 38.0, t.border.with_a(0.75), 1.0);
     let pro_rows = [
         ("过压保护 (V)", FieldId::CfgOvp, 415u32),
         ("过流保护 (A)", FieldId::CfgOcp, 416),
@@ -1137,7 +1155,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("电量上限 (V)", FieldId::CfgVpMax, 419),
     ];
     for (i, (lbl, fid, key)) in pro_rows.iter().enumerate() {
-        let yy = c2.y + 56.0 + i as f32 * 50.0;
+        let yy = c2.y + 52.0 + i as f32 * 44.0;
         g.text(lbl, Rect::new(c2.x + 16.0, yy, label_w, 30.0), 12.0, 0, false, 0, t.text_muted);
         draw_field(app, g, t, Rect::new(c2.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
     }
@@ -1145,11 +1163,11 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     // Card 3: Display & switches
     let c3 = Rect::new(area.x + (cw + gap) * 2.0, cy, cw, ch);
     g.draw_card(c3, 11.0, t);
-    g.text("显示设置", Rect::new(c3.x + 16.0, c3.y + 12.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c3.x + 16.0, c3.y + 40.0, c3.x + cw - 16.0, c3.y + 40.0, t.border.with_a(0.75), 1.0);
-    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 56.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
-    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 56.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
-    let track = Rect::new(c3.x + 24.0, c3.y + 88.0, cw - 48.0, 6.0);
+    g.text("显示设置", Rect::new(c3.x + 16.0, c3.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c3.x + 16.0, c3.y + 38.0, c3.x + cw - 16.0, c3.y + 38.0, t.border.with_a(0.75), 1.0);
+    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 52.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 52.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
+    let track = Rect::new(c3.x + 24.0, c3.y + 84.0, cw - 48.0, 6.0);
     app.bl_slider_rect = Rect::new(track.x - 8.0, track.y - 10.0, track.w + 16.0, 26.0);
     g.fill_round(track, 3.0, t.bg_surface_2);
     let pct = (app.cfg.backlight_pct as f32 / 100.0).clamp(0.0, 1.0);
@@ -1158,18 +1176,131 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     g.fill_circle(tx, track.y + 4.2, 9.0, Rgba(0.0, 0.0, 0.0, 0.22));
     g.fill_circle(tx, track.y + 3.0, 8.0, Rgba::hex(0xFFFFFF, 1.0));
     g.stroke_circle(tx, track.y + 3.0, 8.0, t.accent, 2.0);
-    g.draw_line(c3.x + 16.0, c3.y + 114.0, c3.x + cw - 16.0, c3.y + 114.0, t.border.with_a(0.6), 1.0);
+    g.draw_line(c3.x + 16.0, c3.y + 110.0, c3.x + cw - 16.0, c3.y + 110.0, t.border.with_a(0.6), 1.0);
 
     let toggles = [
         ("屏幕旋转 180°", app.tgl_rot.value, Action::CfgToggleRot, 430u32),
         ("反色显示", app.tgl_inv.value, Action::CfgToggleInv, 431),
         ("BGR 像素排列", app.tgl_bgr.value, Action::CfgToggleBgr, 432),
-        ("跳过开机动画", app.tgl_boot.value, Action::CfgToggleBootAnim, 433),
     ];
     for (i, (lbl, pos, act, key)) in toggles.iter().enumerate() {
-        let yy = c3.y + 142.0 + i as f32 * 46.0;
+        let yy = c3.y + 144.0 + i as f32 * 48.0;
         g.text(lbl, Rect::new(c3.x + 16.0, yy - 12.0, cw - 82.0, 24.0), 12.0, 0, false, 0, t.text_muted);
         draw_toggle(app, g, t, c3.x + cw - 54.0, yy, *pos, *act, *key);
+    }
+
+    // Row 2: Ported Astra Boot & UI Animation Settings
+    let r2_y = cy + ch + gap;
+    let r2_h = (area.y + area.h - r2_y).clamp(246.0, 290.0);
+    let left_w = ((area.w - gap) * 0.40).round();
+    let right_w = area.w - gap - left_w;
+
+    // Card 4: Boot animation settings
+    let cb = Rect::new(area.x, r2_y, left_w, r2_h);
+    let boot_en = app.cfg.boot_anim_disable == 0;
+    g.draw_card(cb, 11.0, t);
+    g.text("开机动画 (Astra)", Rect::new(cb.x + 16.0, cb.y + 10.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    draw_toggle(app, g, t, cb.x + cb.w - 54.0, cb.y + 21.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433);
+    g.draw_line(cb.x + 16.0, cb.y + 38.0, cb.x + cb.w - 16.0, cb.y + 38.0, t.border.with_a(0.75), 1.0);
+
+    let boot_items = [
+        ("星空闪烁 (Starfield)", app.tgl_boot_stars.value, Action::CfgToggleBootStars, 440u32),
+        ("地平线幕布 (Curtain)", app.tgl_boot_curtain.value, Action::CfgToggleBootCurtain, 441),
+        ("徽标高光扫光 (Shimmer)", app.tgl_boot_shimmer.value, Action::CfgToggleBootShimmer, 442),
+        ("第二徽标 (TEROR FOX)", app.tgl_boot_tf.value, Action::CfgToggleBootTfLogo, 443),
+    ];
+    let boot_step = ((r2_h - 102.0) / 4.0).clamp(32.0, 42.0);
+    let boot_sub_col = if boot_en { t.text_muted } else { t.text_dim };
+    for (i, (lbl, pos, act, key)) in boot_items.iter().enumerate() {
+        let yy = cb.y + 58.0 + i as f32 * boot_step;
+        g.text(lbl, Rect::new(cb.x + 16.0, yy - 12.0, cb.w - 82.0, 24.0), 11.5, 0, false, 0, boot_sub_col);
+        draw_toggle_en(app, g, t, cb.x + cb.w - 54.0, yy, *pos, *act, *key, boot_en);
+    }
+
+    let bh_y = cb.y + cb.h - 44.0;
+    g.draw_line(cb.x + 16.0, bh_y - 8.0, cb.x + cb.w - 16.0, bh_y - 8.0, t.border.with_a(0.55), 1.0);
+    g.text("停留时长", Rect::new(cb.x + 16.0, bh_y, 76.0, 28.0), 11.5, 0, false, 0, boot_sub_col);
+    let seg_bw = 54.0;
+    let mut sx = cb.x + cb.w - 16.0 - (seg_bw * 3.0 + 12.0);
+    for (idx, (lbl, mode)) in [
+        ("短", crate::protocol::boot_anim_hold::SHORT),
+        ("标准", crate::protocol::boot_anim_hold::NORMAL),
+        ("长", crate::protocol::boot_anim_hold::LONG),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let active = app.cfg.boot_anim_hold == *mode;
+        draw_button(
+            app,
+            g,
+            t,
+            Rect::new(sx, bh_y, seg_bw, 28.0),
+            lbl,
+            Action::CfgSetBootHold(*mode),
+            445 + idx as u32,
+            if active { 4 } else { 0 },
+            boot_en,
+        );
+        sx += seg_bw + 6.0;
+    }
+
+    // Card 5: UI Astra transition animations
+    let cu = Rect::new(area.x + left_w + gap, r2_y, right_w, r2_h);
+    let ui_en = (app.cfg.ui_anim_flags & crate::protocol::ui_anim_flags::DIS_ALL) == 0;
+    g.draw_card(cu, 11.0, t);
+    g.text("界面过渡动画 (Astra)", Rect::new(cu.x + 16.0, cu.y + 10.0, cu.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    draw_toggle(app, g, t, cu.x + cu.w - 54.0, cu.y + 21.0, app.tgl_ui_anim.value, Action::CfgToggleUiAnimMaster, 450);
+    g.draw_line(cu.x + 16.0, cu.y + 38.0, cu.x + cu.w - 16.0, cu.y + 38.0, t.border.with_a(0.75), 1.0);
+
+    let ui_items = [
+        ("切页百叶擦除 (Wipe)", app.tgl_ui_wipe.value, Action::CfgToggleUiWipe, 451u32),
+        ("弹性页码指示 (Pips)", app.tgl_ui_pips.value, Action::CfgToggleUiPips, 452),
+        ("分隔线与角标 (Chrome)", app.tgl_ui_chrome.value, Action::CfgToggleUiChrome, 453),
+        ("平滑进度条 (Bars)", app.tgl_ui_bars.value, Action::CfgToggleUiBars, 454),
+        ("副信息滑入 (Slide)", app.tgl_ui_slide.value, Action::CfgToggleUiSlide, 455),
+        ("菜单滑动高亮 (List)", app.tgl_ui_list.value, Action::CfgToggleUiList, 456),
+        ("悬浮提示条 (Toast)", app.tgl_ui_toast.value, Action::CfgToggleUiToast, 457),
+    ];
+    let col_gap = 20.0;
+    let col_w = (cu.w - 32.0 - col_gap) * 0.5;
+    let ui_step = ((r2_h - 102.0) / 4.0).clamp(32.0, 42.0);
+    let ui_sub_col = if ui_en { t.text_muted } else { t.text_dim };
+    for (i, (lbl, pos, act, key)) in ui_items.iter().enumerate() {
+        let col = (i % 2) as f32;
+        let row = (i / 2) as f32;
+        let x0 = cu.x + 16.0 + col * (col_w + col_gap);
+        let yy = cu.y + 58.0 + row * ui_step;
+        g.text(lbl, Rect::new(x0, yy - 12.0, col_w - 50.0, 24.0), 11.5, 0, false, 0, ui_sub_col);
+        draw_toggle_en(app, g, t, x0 + col_w - 38.0, yy, *pos, *act, *key, ui_en);
+    }
+
+    let sp_y = cu.y + cu.h - 44.0;
+    g.draw_line(cu.x + 16.0, sp_y - 8.0, cu.x + cu.w - 16.0, sp_y - 8.0, t.border.with_a(0.55), 1.0);
+    g.text("全局缓动速度", Rect::new(cu.x + 16.0, sp_y, 120.0, 28.0), 11.5, 0, false, 0, ui_sub_col);
+    let sp_bw = 62.0;
+    let mut ux = cu.x + cu.w - 16.0 - (sp_bw * 3.0 + 12.0);
+    for (idx, (lbl, mode)) in [
+        ("慢", crate::protocol::anim_speed::SLOW),
+        ("标准", crate::protocol::anim_speed::NORMAL),
+        ("快", crate::protocol::anim_speed::FAST),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let active = app.cfg.anim_speed == *mode;
+        draw_button(
+            app,
+            g,
+            t,
+            Rect::new(ux, sp_y, sp_bw, 28.0),
+            lbl,
+            Action::CfgSetAnimSpeed(*mode),
+            460 + idx as u32,
+            if active { 4 } else { 0 },
+            true,
+        );
+        ux += sp_bw + 6.0;
     }
 }
 

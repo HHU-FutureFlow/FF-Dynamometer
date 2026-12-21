@@ -113,6 +113,20 @@ pub enum Action {
     CfgToggleInv,
     CfgToggleBgr,
     CfgToggleBootAnim,
+    CfgToggleBootStars,
+    CfgToggleBootCurtain,
+    CfgToggleBootShimmer,
+    CfgToggleBootTfLogo,
+    CfgSetBootHold(u8),
+    CfgToggleUiAnimMaster,
+    CfgToggleUiWipe,
+    CfgToggleUiPips,
+    CfgToggleUiChrome,
+    CfgToggleUiBars,
+    CfgToggleUiSlide,
+    CfgToggleUiList,
+    CfgToggleUiToast,
+    CfgSetAnimSpeed(u8),
     OtaPane(u8), // 0=fw 1=app
     FwCheck,
     FwDownload,
@@ -264,6 +278,18 @@ pub struct App {
     pub tgl_inv: Spring,
     pub tgl_bgr: Spring,
     pub tgl_boot: Spring,
+    pub tgl_boot_stars: Spring,
+    pub tgl_boot_curtain: Spring,
+    pub tgl_boot_shimmer: Spring,
+    pub tgl_boot_tf: Spring,
+    pub tgl_ui_anim: Spring,
+    pub tgl_ui_wipe: Spring,
+    pub tgl_ui_pips: Spring,
+    pub tgl_ui_chrome: Spring,
+    pub tgl_ui_bars: Spring,
+    pub tgl_ui_slide: Spring,
+    pub tgl_ui_list: Spring,
+    pub tgl_ui_toast: Spring,
     pub tgl_auto: Spring,
     pub tgl_hide: Spring,
     pub tgl_smooth: Spring,
@@ -398,7 +424,19 @@ impl App {
             tgl_rot: Spring::new(0.0, 340.0, 26.0),
             tgl_inv: Spring::new(1.0, 340.0, 26.0),
             tgl_bgr: Spring::new(0.0, 340.0, 26.0),
-            tgl_boot: Spring::new(0.0, 340.0, 26.0),
+            tgl_boot: Spring::new(1.0, 340.0, 26.0),
+            tgl_boot_stars: Spring::new(1.0, 340.0, 26.0),
+            tgl_boot_curtain: Spring::new(1.0, 340.0, 26.0),
+            tgl_boot_shimmer: Spring::new(1.0, 340.0, 26.0),
+            tgl_boot_tf: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_anim: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_wipe: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_pips: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_chrome: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_bars: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_slide: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_list: Spring::new(1.0, 340.0, 26.0),
+            tgl_ui_toast: Spring::new(1.0, 340.0, 26.0),
             tgl_auto: Spring::new(if auto_on { 1.0 } else { 0.0 }, 340.0, 26.0),
             tgl_hide: Spring::new(1.0, 340.0, 26.0),
             tgl_smooth: Spring::new(1.0, 340.0, 26.0),
@@ -599,6 +637,18 @@ impl App {
             || self.tgl_inv.active()
             || self.tgl_bgr.active()
             || self.tgl_boot.active()
+            || self.tgl_boot_stars.active()
+            || self.tgl_boot_curtain.active()
+            || self.tgl_boot_shimmer.active()
+            || self.tgl_boot_tf.active()
+            || self.tgl_ui_anim.active()
+            || self.tgl_ui_wipe.active()
+            || self.tgl_ui_pips.active()
+            || self.tgl_ui_chrome.active()
+            || self.tgl_ui_bars.active()
+            || self.tgl_ui_slide.active()
+            || self.tgl_ui_list.active()
+            || self.tgl_ui_toast.active()
             || self.tgl_auto.active()
             || self.tgl_hide.active()
             || self.tgl_smooth.active()
@@ -633,6 +683,18 @@ impl App {
         active |= self.tgl_inv.step(dt);
         active |= self.tgl_bgr.step(dt);
         active |= self.tgl_boot.step(dt);
+        active |= self.tgl_boot_stars.step(dt);
+        active |= self.tgl_boot_curtain.step(dt);
+        active |= self.tgl_boot_shimmer.step(dt);
+        active |= self.tgl_boot_tf.step(dt);
+        active |= self.tgl_ui_anim.step(dt);
+        active |= self.tgl_ui_wipe.step(dt);
+        active |= self.tgl_ui_pips.step(dt);
+        active |= self.tgl_ui_chrome.step(dt);
+        active |= self.tgl_ui_bars.step(dt);
+        active |= self.tgl_ui_slide.step(dt);
+        active |= self.tgl_ui_list.step(dt);
+        active |= self.tgl_ui_toast.step(dt);
         active |= self.tgl_auto.step(dt);
         active |= self.tgl_hide.step(dt);
         active |= self.tgl_smooth.step(dt);
@@ -945,7 +1007,26 @@ impl App {
         self.tgl_rot.target = if cfg.lcd_rotation != 0 { 1.0 } else { 0.0 };
         self.tgl_inv.target = if cfg.lcd_invert != 0 { 1.0 } else { 0.0 };
         self.tgl_bgr.target = if cfg.lcd_bgr != 0 { 1.0 } else { 0.0 };
-        self.tgl_boot.target = if cfg.boot_anim_disable != 0 { 1.0 } else { 0.0 };
+        self.sync_anim_springs();
+    }
+
+    pub fn sync_anim_springs(&mut self) {
+        use protocol::{boot_anim_flags as bf, ui_anim_flags as uf};
+        let b = self.cfg.boot_anim_flags;
+        let u = self.cfg.ui_anim_flags;
+        self.tgl_boot.target = if self.cfg.boot_anim_disable == 0 { 1.0 } else { 0.0 };
+        self.tgl_boot_stars.target = if b & bf::DIS_STARS == 0 { 1.0 } else { 0.0 };
+        self.tgl_boot_curtain.target = if b & bf::DIS_CURTAIN == 0 { 1.0 } else { 0.0 };
+        self.tgl_boot_shimmer.target = if b & bf::DIS_SHIMMER == 0 { 1.0 } else { 0.0 };
+        self.tgl_boot_tf.target = if b & bf::DIS_TF_LOGO == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_anim.target = if u & uf::DIS_ALL == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_wipe.target = if u & uf::DIS_WIPE == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_pips.target = if u & uf::DIS_PIPS == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_chrome.target = if u & uf::DIS_CHROME == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_bars.target = if u & uf::DIS_BARS == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_slide.target = if u & uf::DIS_SLIDE == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_list.target = if u & uf::DIS_LIST == 0 { 1.0 } else { 0.0 };
+        self.tgl_ui_toast.target = if u & uf::DIS_TOAST == 0 { 1.0 } else { 0.0 };
     }
 
     pub fn read_cfg_from_fields(&self) -> DeviceConfig {
@@ -1312,8 +1393,80 @@ impl App {
             }
             Action::CfgToggleBootAnim => {
                 self.cfg.boot_anim_disable = u8::from(self.cfg.boot_anim_disable == 0);
-                self.tgl_boot.target = self.cfg.boot_anim_disable as f32;
+                self.sync_anim_springs();
                 self.cfg_dirty = true;
+            }
+            Action::CfgToggleBootStars => {
+                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_STARS;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleBootCurtain => {
+                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_CURTAIN;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleBootShimmer => {
+                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_SHIMMER;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleBootTfLogo => {
+                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_TF_LOGO;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgSetBootHold(v) => {
+                if v <= protocol::boot_anim_hold::LONG {
+                    self.cfg.boot_anim_hold = v;
+                    self.cfg_dirty = true;
+                }
+            }
+            Action::CfgToggleUiAnimMaster => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_ALL;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiWipe => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_WIPE;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiPips => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_PIPS;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiChrome => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_CHROME;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiBars => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_BARS;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiSlide => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_SLIDE;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiList => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_LIST;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleUiToast => {
+                self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_TOAST;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgSetAnimSpeed(v) => {
+                if v <= protocol::anim_speed::SLOW {
+                    self.cfg.anim_speed = v;
+                    self.cfg_dirty = true;
+                }
             }
             Action::OtaPane(p) => {
                 self.ota_pane = p;
@@ -1537,6 +1690,10 @@ pub fn default_config() -> DeviceConfig {
         lcd_invert: 1,
         lcd_bgr: 0,
         boot_anim_disable: 0,
+        boot_anim_flags: 0,
+        ui_anim_flags: 0,
+        anim_speed: 0,
+        boot_anim_hold: 0,
         crc32: 0,
     }
 }
