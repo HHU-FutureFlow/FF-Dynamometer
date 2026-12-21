@@ -18,9 +18,9 @@
 
   const state = {
     connected: false,
-    mode: null,
     streamOn: true,
     chartPaused: false,
+    cfgDirty: false,
     cfg: {
       vp_min_mv: 10000,
       vp_max_mv: 29200,
@@ -50,18 +50,41 @@
     histRecords: [],
     otaFile: null,
     rawLines: [],
+    lastPoint: null,
   };
 
   const $ = (id) => document.getElementById(id);
+
+  function updateCursorBar(pt, count) {
+    const target = pt || state.lastPoint;
+    $('cb-live-count').textContent = `N = ${count}`;
+    if (!target) {
+      $('cb-live-t').textContent = 't = --';
+      $('cb-live-u').textContent = 'U = --';
+      $('cb-live-i').textContent = 'I = --';
+      $('cb-live-p').textContent = 'P = --';
+      $('cb-live-tval').textContent = 'T = --';
+      return;
+    }
+    $('cb-live-t').textContent = `t = ${target.tLabel}`;
+    $('cb-live-u').textContent = `U = ${target.u.toFixed(3)} V`;
+    $('cb-live-i').textContent = `I = ${target.i.toFixed(3)} A`;
+    $('cb-live-p').textContent = `P = ${target.p.toFixed(2)} W`;
+    $('cb-live-tval').textContent = `T = ${target.t.toFixed(1)} °C`;
+  }
 
   // Charts
   const liveChart = new window.ScopeChart($('live-chart'), $('live-tooltip'), {
     enabled: { u: true, i: true, p: true, t: false },
     maxPoints: 300,
+    emptyText: '未连接设备 — 请在顶部选择串口并点击连接',
+    onCursor: (pt, count) => updateCursorBar(pt, count),
   });
+
   const histChart = new window.ScopeChart($('hist-chart'), $('hist-tooltip'), {
     enabled: { u: true, i: true, p: true, t: false },
     maxPoints: 0,
+    emptyText: '尚未读取 W25Q80 历史记录',
   });
 
   function toast(message, type = 'info') {
@@ -71,8 +94,8 @@
     $('toast-container').appendChild(el);
     setTimeout(() => {
       el.style.opacity = '0';
-      el.style.transition = 'opacity 0.25s ease';
-      setTimeout(() => el.remove(), 260);
+      el.style.transition = 'opacity 0.2s ease';
+      setTimeout(() => el.remove(), 220);
     }, 3000);
   }
 
@@ -87,57 +110,129 @@
   function fmtResistance(vMv, iMa) {
     const absI = Math.abs(iMa);
     if (absI < 10) return 'OPEN';
-    const r = (vMv / absI);
+    const r = vMv / absI;
     if (r >= 1000) return `${(r / 1000).toFixed(2)} kΩ`;
     if (r >= 1) return `${r.toFixed(2)} Ω`;
     return `${Math.round(r * 1000)} mΩ`;
   }
 
-  function fmtLcdPower(absW) {
+  function fmtPower(absW) {
     if (absW >= 1000) return absW.toFixed(1);
     if (absW >= 10) return absW.toFixed(2);
     return absW.toFixed(3);
   }
 
-  // ==================== Navigation & Theme ====================
-  const navTabs = Array.from(document.querySelectorAll('.nav-item[role="tab"]'));
-  const viewPanels = Array.from(document.querySelectorAll('.view-panel'));
+  function setGlobalBadge(code, text) {
+    const badge = $('global-state-badge');
+    badge.dataset.state = code;
+    $('global-state-text').textContent = text;
+  }
 
-  function switchView(viewName) {
+  // ==================== Navigation & Sliding Indicator ====================
+  const navTabs = Array.from(document.querySelectorAll('.nav-item[role="tab"]'));
+  const navIndicator = $('nav-indicator');
+  const viewPanels = Array.from(document.querySelectorAll('.panel[role="tabpanel"]'));
+
+  function moveNavIndicator(tab) {
+    if (!navIndicator || !tab) return;
+    navIndicator.style.transform = `translateY(${tab.offsetTop}px)`;
+    navIndicator.style.height = `${tab.offsetHeight}px`;
+  }
+
+  function switchView(viewName, focusTab = false) {
+    let activeTab = null;
     for (const tab of navTabs) {
       const sel = tab.dataset.view === viewName;
       tab.setAttribute('aria-selected', String(sel));
+      tab.tabIndex = sel ? 0 : -1;
+      if (sel) {
+        activeTab = tab;
+        if (focusTab) tab.focus();
+      }
     }
+    moveNavIndicator(activeTab);
     for (const panel of viewPanels) {
       panel.hidden = panel.id !== `view-${viewName}`;
     }
-    if (viewName === 'live') liveChart.render();
-    if (viewName === 'logs') histChart.render();
+    if (viewName === 'live') requestAnimationFrame(() => liveChart.render());
+    if (viewName === 'logs') requestAnimationFrame(() => histChart.render());
   }
 
-  for (const tab of navTabs) {
+  navTabs.forEach((tab, idx) => {
+    tab.tabIndex = idx === 0 ? 0 : -1;
     tab.addEventListener('click', () => switchView(tab.dataset.view));
+    tab.addEventListener('keydown', (e) => {
+      let next = -1;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = (idx + 1) % navTabs.length;
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = (idx - 1 + navTabs.length) % navTabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = navTabs.length - 1;
+      if (next >= 0) {
+        e.preventDefault();
+        switchView(navTabs[next].dataset.view, true);
+      }
+    });
+  });
+
+  // Position sidebar indicator cleanly on initial load and resize
+  moveNavIndicator(navTabs[0]);
+  window.addEventListener('resize', () => {
+    const active = navTabs.find((t) => t.getAttribute('aria-selected') === 'true') || navTabs[0];
+    moveNavIndicator(active);
+  });
+
+  // ==================== Color Scheme Toggle ====================
+  const metaScheme = document.querySelector('meta[name="color-scheme"]');
+  const mqlDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function currentResolvedScheme() {
+    const c = metaScheme.content;
+    if (c === 'dark' || c === 'light') return c;
+    return mqlDark.matches ? 'dark' : 'light';
+  }
+
+  function applyThemeMeta(val) {
+    metaScheme.content = val;
+    if (window.ffApi.setNativeTheme) {
+      window.ffApi.setNativeTheme(val === 'light dark' ? 'system' : val);
+    }
+    requestAnimationFrame(() => {
+      liveChart.render();
+      histChart.render();
+    });
+  }
+
+  // Sync Electron native window frame with persisted theme on load
+  if (metaScheme.content === 'dark' || metaScheme.content === 'light') {
+    if (window.ffApi.setNativeTheme) window.ffApi.setNativeTheme(metaScheme.content);
   }
 
   $('btn-theme').addEventListener('click', () => {
-    const root = document.documentElement;
-    const isLight = root.dataset.theme === 'light';
-    root.dataset.theme = isLight ? 'dark' : 'light';
-    $('theme-icon').textContent = isLight ? '🌙' : '☀️';
-    $('theme-label').textContent = isLight ? '深色仪器主题' : '浅色仪器主题';
+    const target = currentResolvedScheme() === 'dark' ? 'light' : 'dark';
+    const sys = mqlDark.matches ? 'dark' : 'light';
+    try {
+      if (target === sys) localStorage.removeItem('ff-color-scheme');
+      else localStorage.setItem('ff-color-scheme', target);
+    } catch (_) {}
+    applyThemeMeta(target === sys ? 'light dark' : target);
+  });
+
+  mqlDark.addEventListener('change', () => {
     liveChart.render();
     histChart.render();
   });
 
   // ==================== Connection & Device State ====================
-  function setConnectedUi(connected, mode) {
+  function setConnectedUi(connected, portPath) {
     state.connected = connected;
-    state.mode = mode;
 
-    $('conn-dot').classList.toggle('online', connected);
     const btnConn = $('btn-connect');
     btnConn.textContent = connected ? '断开连接' : '连接设备';
-    btnConn.className = connected ? 'btn btn-ghost' : 'btn btn-primary';
+    btnConn.className = connected ? 'ctrl' : 'ctrl ctrl-primary';
+    $('conn-dot').classList.toggle('online', connected);
+
+    $('port-select').disabled = connected;
+    $('btn-refresh-ports').disabled = connected;
     $('btn-stream').disabled = !connected;
     $('btn-energy-reset').disabled = !connected;
     $('btn-log-info').disabled = !connected;
@@ -148,17 +243,18 @@
     $('btn-manual-send').disabled = !connected;
     $('btn-ota-start').disabled = !connected || !state.otaFile || !state.otaFile.validSize;
 
-    const pill = $('global-state-pill');
     if (!connected) {
-      pill.textContent = '离线';
-      pill.className = 'status-pill';
+      setGlobalBadge('offline', 'OFFLINE');
+      $('sb-conn').textContent = '未连接';
       $('sb-fw').textContent = '--';
       $('sb-bl').textContent = '--';
       $('sb-flash').textContent = '--';
       $('sb-logs').textContent = '--';
+      liveChart.setEmptyText('未连接设备 — 请在顶部选择串口并点击连接');
     } else {
-      pill.textContent = 'USB 在线';
-      pill.className = 'status-pill run';
+      setGlobalBadge('run', 'ONLINE');
+      $('sb-conn').textContent = `${portPath || 'USB'} · 115200 8N1`;
+      liveChart.setEmptyText('等待采样数据...');
     }
   }
 
@@ -178,7 +274,7 @@
       for (const p of ports) {
         const opt = document.createElement('option');
         opt.value = p.path;
-        opt.textContent = `${p.isLikelyDevice ? '● ' : ''}${p.path} — ${p.friendlyName}`;
+        opt.textContent = `${p.isLikelyDevice ? '* ' : ''}${p.path} — ${p.friendlyName}`;
         sel.appendChild(opt);
       }
       if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
@@ -204,15 +300,14 @@
 
     try {
       const res = await window.ffApi.connect(portPath, 115200);
-      setConnectedUi(true, res.mode);
+      setConnectedUi(true, res.portPath);
       resetSessionStats();
       toast(`已连接 ${res.portPath}`, 'ok');
 
-      // Initial device handshake
       const info = await window.ffApi.getInfo();
       $('sb-fw').textContent = info.fwVersion;
       $('sb-bl').textContent = info.blVersion;
-      $('sb-flash').textContent = info.flashOk ? `OK (${info.jedecHex})` : 'ERR';
+      $('sb-flash').textContent = info.flashOk ? info.jedecHex : 'ERR';
       $('sb-logs').textContent = String(info.logCount);
 
       const cfg = await window.ffApi.getConfig();
@@ -222,7 +317,7 @@
       renderLogInfo(logInfo);
 
       state.streamOn = true;
-      $('btn-stream').textContent = '暂停数据流';
+      $('btn-stream').textContent = '停止采样';
       await window.ffApi.setStream(true);
     } catch (err) {
       setConnectedUi(false, null);
@@ -237,8 +332,8 @@
     try {
       state.streamOn = !state.streamOn;
       await window.ffApi.setStream(state.streamOn);
-      $('btn-stream').textContent = state.streamOn ? '暂停数据流' : '开启数据流';
-      toast(state.streamOn ? '已开启 10Hz 实时数据流' : '已暂停设备数据流', 'info');
+      $('btn-stream').textContent = state.streamOn ? '停止采样' : '开始采样';
+      toast(state.streamOn ? '已开启 10 Hz 数据流' : '已暂停设备数据流', 'info');
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -249,7 +344,7 @@
     state.stats = { has: false, vMin: Infinity, vMax: 0, iMax: 0, pMax: 0, pSum: 0, cnt: 0 };
     $('live-u-range').textContent = 'MIN -- / MAX --';
     $('live-i-max').textContent = '0.000 A';
-    $('live-p-max').textContent = '0.000 W';
+    $('live-p-max').textContent = '0.00 W';
     $('live-p-avg').textContent = 'AVG 0.00 W';
   }
 
@@ -275,23 +370,23 @@
     const span = Math.max(1, state.cfg.vp_max_mv - state.cfg.vp_min_mv);
     const vpPct = Math.max(0, Math.min(100, Math.round(((d.voltageMv - state.cfg.vp_min_mv) * 100) / span)));
 
-    // Hero cards
+    // DMM readouts
     $('live-u').textContent = d.voltageV.toFixed(3);
     $('live-u-range').textContent = `MIN ${(state.stats.vMin / 1000).toFixed(2)} / MAX ${(state.stats.vMax / 1000).toFixed(2)}`;
     $('live-vp-bar').style.width = `${vpPct}%`;
     $('live-vp-text').textContent = `VP ${String(vpPct).padStart(3, '0')}%`;
 
     $('live-i').textContent = d.currentA.toFixed(3);
-    $('live-i-dir').textContent = isNull ? 'DIR: NULL' : d.currentMa > 0 ? 'DIR: >>> FWD' : 'DIR: <<< REV';
+    $('live-i-dir').textContent = isNull ? 'NULL' : d.currentMa > 0 ? 'FWD ->' : '<- REV';
     $('live-i-max').textContent = `${(state.stats.iMax / 1000).toFixed(3)} A`;
     $('live-ah').textContent = `${d.ah.toFixed(3)} Ah`;
 
-    $('live-p').textContent = fmtLcdPower(d.powerW);
+    $('live-p').textContent = fmtPower(d.powerW);
     $('live-p-avg').textContent = `AVG ${pAvgW.toFixed(2)} W`;
     $('live-p-max').textContent = `${(state.stats.pMax / 1000).toFixed(2)} W`;
     $('live-wh').textContent = `${d.wh.toFixed(3)} Wh`;
 
-    // Strip stats
+    // Aux table
     $('live-temp').textContent = `${d.tempC.toFixed(1)} °C`;
     $('live-rload').textContent = fmtResistance(d.voltageMv, d.currentMa);
     $('live-uptime').textContent = fmtUptime(d.uptimeS);
@@ -308,48 +403,52 @@
     const isRec = (f & FLAGS.LOG_ACTIVE) !== 0;
     const isErr = (f & (FLAGS.ERR_INA226 | FLAGS.ERR_LM75)) !== 0;
 
-    $('flag-ov').className = `flag-chip ${isOv ? 'active-warn' : ''}`;
-    $('flag-oc').className = `flag-chip ${isOc ? 'active-warn' : ''}`;
-    $('flag-ot').className = `flag-chip ${isOt ? 'active-warn' : ''}`;
-    $('flag-rev').className = `flag-chip ${isRev ? 'active-info' : ''}`;
-    $('flag-hld').className = `flag-chip ${isHld ? 'active-warn' : ''}`;
-    $('flag-rec').className = `flag-chip ${isRec ? 'active-ok' : ''}`;
+    $('flag-ov').className = `flag-led ${isOv ? 'active-warn' : ''}`;
+    $('flag-oc').className = `flag-led ${isOc ? 'active-warn' : ''}`;
+    $('flag-ot').className = `flag-led ${isOt ? 'active-warn' : ''}`;
+    $('flag-rev').className = `flag-led ${isRev ? 'active-info' : ''}`;
+    $('flag-hld').className = `flag-led ${isHld ? 'active-warn' : ''}`;
+    $('flag-rec').className = `flag-led ${isRec ? 'active-ok' : ''}`;
 
-    const pill = $('global-state-pill');
-    if (isErr) { pill.textContent = 'ERR'; pill.className = 'status-pill err'; }
-    else if (isOv || isOc || isOt) { pill.textContent = 'CAU'; pill.className = 'status-pill cau'; }
-    else if (isHld) { pill.textContent = 'HLD'; pill.className = 'status-pill cau'; }
-    else { pill.textContent = 'RUN'; pill.className = 'status-pill run'; }
+    if (isErr) setGlobalBadge('err', 'ERR');
+    else if (isOv || isOc || isOt) setGlobalBadge('cau', 'CAU');
+    else if (isHld) setGlobalBadge('cau', 'HLD');
+    else setGlobalBadge('run', 'RUN');
 
-    // Hardware LCD Mirror
+    // LCD Preview
     $('mirror-page-label').textContent = d.uiPageName;
     $('lcd-u').textContent = d.voltageV.toFixed(3);
     $('lcd-i').textContent = isNull ? 'NULL' : (absI / 1000).toFixed(3);
-    $('lcd-p').textContent = isNull ? 'NULL' : fmtLcdPower(absP / 1000);
+    $('lcd-p').textContent = isNull ? 'NULL' : fmtPower(absP / 1000);
     $('lcd-t1').textContent = isNull ? '' : d.currentMa > 0 ? '>>>' : '<<<';
-    $('lcd-t1').style.color = d.currentMa >= 0 ? '#2ee58a' : '#ff9f2e';
+    $('lcd-t1').style.color = d.currentMa >= 0 ? '#3cbf7f' : '#e5a93c';
     $('lcd-t2').textContent = (isErr || isOv || isOc || isOt) ? '!' : 'USB';
-    $('lcd-t2').style.color = isErr ? '#f87171' : (isOv || isOc || isOt) ? '#facc15' : '#22d3ee';
+    $('lcd-t2').style.color = isErr ? '#e5635d' : (isOv || isOc || isOt) ? '#e0a63a' : '#58a6ff';
     $('lcd-t3').textContent = isOc ? 'OC' : isOv ? 'OV' : isOt ? 'OT' : isRec ? 'REC' : 'PAU';
-    $('lcd-t3').style.color = (isOc || isOv) ? '#facc15' : isOt ? '#ff9f2e' : isRec ? '#2ee58a' : '#facc15';
+    $('lcd-t3').style.color = (isOc || isOv) ? '#e0a63a' : isOt ? '#e5a93c' : isRec ? '#3cbf7f' : '#e0a63a';
     $('lcd-vp-fill').style.width = `${vpPct}%`;
-    $('lcd-vp').textContent = `VP > ${String(vpPct).padStart(3, '0')}%`;
+    $('lcd-vp').textContent = `VP ${String(vpPct).padStart(3, '0')}%`;
     $('lcd-energy').textContent = `${d.ah.toFixed(2)}Ah ${d.wh.toFixed(1)}Wh`;
     $('lcd-temp').textContent = `${Math.round(d.tempC)}°C`;
     $('lcd-state').textContent = isErr ? 'ERR' : isHld ? 'HLD' : (isOv || isOc || isOt) ? 'CAU' : 'RUN';
-    $('lcd-state').style.color = isErr ? '#f87171' : (isHld || isOv || isOc || isOt) ? '#facc15' : '#2ee58a';
+    $('lcd-state').style.color = isErr ? '#e5635d' : (isHld || isOv || isOc || isOt) ? '#e0a63a' : '#3cbf7f';
     $('hw-key1').classList.toggle('pressed', d.key1Down);
     $('hw-key2').classList.toggle('pressed', d.key2Down);
 
     // Chart update
+    const pt = {
+      tLabel: `${d.uptimeS.toFixed(1)}s`,
+      u: d.voltageV,
+      i: d.currentA,
+      p: d.powerW,
+      t: d.tempC,
+    };
+    state.lastPoint = pt;
     if (!state.chartPaused) {
-      liveChart.pushPoint({
-        tLabel: `${d.uptimeS.toFixed(1)}s`,
-        u: d.voltageV,
-        i: d.currentA,
-        p: d.powerW,
-        t: d.tempC,
-      });
+      liveChart.pushPoint(pt);
+      if (liveChart.hoverIdx < 0) {
+        updateCursorBar(pt, liveChart._visibleData().length);
+      }
     }
   }
 
@@ -363,23 +462,28 @@
     }
   });
 
-  for (const btn of document.querySelectorAll('.ch-pill')) {
+  for (const btn of document.querySelectorAll('.ch-btn')) {
     btn.addEventListener('click', () => {
-      btn.classList.toggle('active');
-      liveChart.setChannel(btn.dataset.ch, btn.classList.contains('active'));
+      const next = btn.getAttribute('aria-pressed') !== 'true';
+      btn.setAttribute('aria-pressed', String(next));
+      liveChart.setChannel(btn.dataset.ch, next);
     });
   }
 
   $('chart-window').addEventListener('change', (e) => {
     liveChart.setWindow(Number(e.target.value));
+    updateCursorBar(null, liveChart._visibleData().length);
   });
 
   $('btn-chart-pause').addEventListener('click', () => {
     state.chartPaused = !state.chartPaused;
-    $('btn-chart-pause').textContent = state.chartPaused ? '继续图表' : '暂停图表';
+    $('btn-chart-pause').textContent = state.chartPaused ? '继续' : '暂停';
   });
 
-  $('btn-chart-clear').addEventListener('click', () => liveChart.clear());
+  $('btn-chart-clear').addEventListener('click', () => {
+    state.lastPoint = null;
+    liveChart.clear();
+  });
 
   $('btn-export-live').addEventListener('click', async () => {
     if (liveChart.points.length === 0) return toast('当前没有可导出的实时数据', 'warn');
@@ -395,7 +499,7 @@
   function renderLogInfo(info) {
     $('log-oldest').textContent = info.count > 0 ? `#${info.oldestSeq}` : '--';
     $('log-newest').textContent = info.count > 0 ? `#${info.newestSeq}` : '--';
-    $('log-count').textContent = `${info.count.toLocaleString()}`;
+    $('log-count').textContent = info.count.toLocaleString();
     const pct = ((info.count / info.capacity) * 100).toFixed(1);
     $('log-usage').textContent = `${pct}%`;
     $('log-start').value = Math.max(0, info.newestSeq - Math.min(info.count, 300) + 1);
@@ -422,11 +526,11 @@
     tbody.innerHTML = slice.map((r) => `
       <tr>
         <td>#${r.seq}</td>
-        <td>${r.uptimeS.toFixed(1)}</td>
-        <td>${r.voltageV.toFixed(3)}</td>
-        <td>${r.currentA.toFixed(3)}</td>
-        <td>${r.powerW.toFixed(2)}</td>
-        <td>${r.tempC.toFixed(1)}</td>
+        <td class="num">${r.uptimeS.toFixed(1)}</td>
+        <td class="num">${r.voltageV.toFixed(3)}</td>
+        <td class="num">${r.currentA.toFixed(3)}</td>
+        <td class="num">${r.powerW.toFixed(2)}</td>
+        <td class="num">${r.tempC.toFixed(1)}</td>
       </tr>
     `).join('') + (filtered.length > maxRows
       ? `<tr><td colspan="6" class="empty-cell">已显示前 ${maxRows} 条，共 ${filtered.length} 条（导出可获取全部）</td></tr>`
@@ -436,7 +540,7 @@
   $('btn-log-info').addEventListener('click', async () => {
     try {
       renderLogInfo(await window.ffApi.getLogInfo());
-      toast('已刷新 W25Q80 索引信息', 'ok');
+      toast('已刷新 W25Q80 索引', 'ok');
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -454,7 +558,7 @@
       state.histRecords = recs;
       $('btn-log-export-csv').disabled = recs.length === 0;
       $('btn-log-export-json').disabled = recs.length === 0;
-      $('hist-loaded-label').textContent = `已加载 ${recs.length} 条记录`;
+      $('hist-loaded-label').textContent = `已加载 ${recs.length} 条`;
       histChart.setData(recs.map((r) => ({
         tLabel: `#${r.seq}`,
         u: r.voltageV,
@@ -463,7 +567,7 @@
         t: r.tempC,
       })));
       renderLogTable();
-      toast(`成功读取 ${recs.length} 条历史记录`, 'ok');
+      toast(`已读取 ${recs.length} 条历史记录`, 'ok');
     } catch (err) {
       toast(`读取失败: ${err.message}`, 'err');
     } finally {
@@ -473,12 +577,15 @@
 
   $('log-search').addEventListener('input', renderLogTable);
 
+  const clearDialog = $('dialog-clear-flash');
   $('btn-log-clear').addEventListener('click', () => {
-    $('dialog-clear-flash').showModal();
+    clearDialog.showModal();
   });
 
-  $('dialog-clear-flash').addEventListener('close', async () => {
-    if ($('dialog-clear-flash').returnValue !== 'confirm') return;
+  clearDialog.addEventListener('close', async () => {
+    const action = clearDialog.returnValue;
+    clearDialog.returnValue = '';
+    if (action !== 'confirm') return;
     try {
       await window.ffApi.clearLogs();
       state.histRecords = [];
@@ -487,6 +594,7 @@
       renderLogInfo(await window.ffApi.getLogInfo());
       $('btn-log-export-csv').disabled = true;
       $('btn-log-export-json').disabled = true;
+      $('hist-loaded-label').textContent = '未加载数据';
       toast('外部 Flash 日志已清空', 'ok');
     } catch (err) {
       toast(`清空失败: ${err.message}`, 'err');
@@ -508,9 +616,14 @@
   });
 
   // ==================== Config & Calibration ====================
-  function applyCfgToForm(cfg) {
+  function setCfgDirty(dirty) {
+    state.cfgDirty = dirty;
+    $('cfg-dirty-flag').hidden = !dirty;
+  }
+
+  function applyCfgToForm(cfg, markDirty = false) {
     state.cfg = { ...state.cfg, ...cfg };
-    $('cfg-seq-badge').textContent = `SEQ: ${cfg.seq ?? 0}`;
+    $('cfg-seq-badge').textContent = `SEQ ${cfg.seq ?? 0}`;
     $('cfg-shunt').value = cfg.shunt_uohm;
     $('cfg-vg').value = cfg.v_gain_ppm;
     $('cfg-vo').value = cfg.v_offset_mv;
@@ -526,6 +639,7 @@
     $('cfg-rot').checked = !!cfg.lcd_rotation;
     $('cfg-inv').checked = !!cfg.lcd_invert;
     $('cfg-bgr').checked = !!cfg.lcd_bgr;
+    setCfgDirty(markDirty);
   }
 
   function readCfgFromForm() {
@@ -548,14 +662,16 @@
     };
   }
 
+  $('cfg-form').addEventListener('input', () => setCfgDirty(true));
+  $('cfg-form').addEventListener('change', () => setCfgDirty(true));
   $('cfg-bl').addEventListener('input', (e) => {
     $('cfg-bl-val').textContent = `${e.target.value}%`;
   });
 
   $('btn-cfg-read').addEventListener('click', async () => {
     try {
-      applyCfgToForm(await window.ffApi.getConfig());
-      toast('已读取设备最新配置', 'ok');
+      applyCfgToForm(await window.ffApi.getConfig(), false);
+      toast('已读取设备配置', 'ok');
     } catch (err) {
       toast(err.message, 'err');
     }
@@ -567,20 +683,20 @@
       shunt_uohm: 500, v_gain_ppm: 1000000, v_offset_mv: 0, i_gain_ppm: 1000000, i_offset_ma: 0,
       ovp_mv: 34000, ocp_ma: 30000, otp_01c: 600, vp_min_mv: 10000, vp_max_mv: 29200,
       backlight_pct: 100, lcd_rotation: 0, lcd_invert: 1, lcd_bgr: 0,
-    });
-    toast('已填入默认参数（点击「写入设备 Flash」保存）', 'info');
+    }, true);
+    toast('已填入默认值（未写入设备）', 'info');
   });
 
   $('btn-cfg-save').addEventListener('click', async () => {
     const cfg = readCfgFromForm();
     if (cfg.vp_max_mv <= cfg.vp_min_mv) {
-      return toast('VP% 上限电压必须大于下限电压', 'warn');
+      return toast('VP% 100% 电压必须大于 0% 电压', 'warn');
     }
     try {
       await window.ffApi.setConfig(cfg);
       const reloaded = await window.ffApi.getConfig();
-      applyCfgToForm(reloaded);
-      toast('配置已安全写入 W25Q80 并立即生效！', 'ok');
+      applyCfgToForm(reloaded, false);
+      toast('配置已写入 W25Q80 并生效', 'ok');
     } catch (err) {
       toast(`保存失败: ${err.message}`, 'err');
     }
@@ -590,12 +706,16 @@
   function setOtaFileInfo(info) {
     state.otaFile = info;
     if (!info) return;
+    $('ota-path-display').value = info.filePath;
     $('ota-meta').hidden = false;
     $('ota-size').textContent = `${info.size.toLocaleString()} B (${(info.size / 1024).toFixed(1)} KB)`;
-    $('ota-size').style.color = info.validSize ? 'var(--i)' : 'var(--red)';
+    $('ota-size').style.color = info.validSize ? 'var(--ok)' : 'var(--err)';
     $('ota-crc').textContent = info.crc32Hex;
     $('ota-chunks').textContent = String(info.chunks);
-    $('ota-log').textContent = `已加载: ${info.filePath}\n大小: ${info.size} / ${info.maxSize} B (${info.validSize ? '校验通过' : '超出 60KB 上限!'})\nCRC32: ${info.crc32Hex}\n`;
+    $('ota-log').textContent =
+      `FILE  ${info.filePath}\n` +
+      `SIZE  ${info.size} / ${info.maxSize} B (${info.validSize ? 'OK' : 'EXCEEDS 60 KB LIMIT'})\n` +
+      `CRC32 ${info.crc32Hex}\n`;
     $('btn-ota-start').disabled = !state.connected || !info.validSize;
   }
 
@@ -628,9 +748,9 @@
     for (const el of document.querySelectorAll('.ota-step')) el.className = 'ota-step';
     try {
       await window.ffApi.startOta(state.otaFile.filePath, $('ota-version').value);
-      toast('OTA 升级包已提交，设备即将重启更新！', 'ok');
+      toast('OTA 提交完成，设备即将重启更新', 'ok');
     } catch (err) {
-      $('ota-log').textContent += `\n[错误] ${err.message}\n`;
+      $('ota-log').textContent += `[ERR] ${err.message}\n`;
       toast(`OTA 失败: ${err.message}`, 'err');
     } finally {
       $('btn-ota-start').disabled = !state.connected || !state.otaFile || !state.otaFile.validSize;
@@ -640,7 +760,7 @@
   // ==================== Protocol Console ====================
   function appendConsole(line) {
     state.rawLines.push(line);
-    if (state.rawLines.length > 200) state.rawLines.shift();
+    if (state.rawLines.length > 300) state.rawLines.shift();
     const box = $('console-log');
     box.textContent = state.rawLines.join('\n');
     box.scrollTop = box.scrollHeight;
@@ -667,14 +787,14 @@
   window.ffApi.onLive(updateLiveUi);
 
   window.ffApi.onStatus((s) => {
-    setConnectedUi(s.connected, s.mode);
+    setConnectedUi(s.connected, s.portPath);
     if (!s.connected) toast('设备连接已断开', 'warn');
   });
 
   window.ffApi.onRaw((r) => {
     if ($('chk-hide-stream').checked && r.cmd === 0x82) return;
     const t = new Date(r.ts).toLocaleTimeString('zh-CN', { hour12: false });
-    appendConsole(`[${t}] ${r.dir} (${r.len}B): ${r.hex}`);
+    appendConsole(`${t} ${r.dir} [${r.len}B] ${r.hex}`);
   });
 
   window.ffApi.onLog((l) => {
@@ -688,7 +808,7 @@
 
   window.ffApi.onOtaProgress((p) => {
     $('ota-progress-bar').style.width = `${p.pct}%`;
-    $('ota-progress-text').textContent = `${p.pct}% (${(p.speedBps / 1024).toFixed(1)} KB/s)`;
+    $('ota-progress-text').textContent = `${p.pct}% ${(p.speedBps / 1024).toFixed(1)} KB/s`;
     const order = ['begin', 'data', 'commit', 'done'];
     const idx = order.indexOf(p.stage);
     for (const el of document.querySelectorAll('.ota-step')) {

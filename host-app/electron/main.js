@@ -22,14 +22,14 @@ serial.on('raw', (data) => sendToRenderer('event:raw', data));
 serial.on('log', (data) => sendToRenderer('event:log', data));
 
 function createWindow() {
-  nativeTheme.themeSource = 'dark';
+  nativeTheme.themeSource = 'system';
   mainWindow = new BrowserWindow({
     width: 1360,
-    height: 860,
-    minWidth: 1080,
-    minHeight: 700,
-    backgroundColor: '#080c12',
-    title: 'FF-Dynamometer Studio',
+    height: 820,
+    minWidth: 1024,
+    minHeight: 660,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#141619' : '#f2f3f5',
+    title: 'FF-Dynamometer',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -46,6 +46,16 @@ function createWindow() {
 }
 
 // IPC Handlers
+ipcMain.handle('theme:set', (_evt, source) => {
+  if (source === 'dark' || source === 'light' || source === 'system') {
+    nativeTheme.themeSource = source;
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#141619' : '#f2f3f5');
+    }
+  }
+  return { themeSource: nativeTheme.themeSource, shouldUseDarkColors: nativeTheme.shouldUseDarkColors };
+});
+
 ipcMain.handle('serial:listPorts', async () => serial.listPorts());
 ipcMain.handle('serial:support', async () => serial.getSerialSupport());
 

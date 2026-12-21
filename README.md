@@ -1,6 +1,6 @@
 # FF-Dynamometer
 
-基于 **STM32F103C8T6 + INA226 + LM75BD + W25Q80 + ST7789V (320×172)** 的高精度直流小功率计项目，包含嵌入式双区固件（4 KB Bootloader + 60 KB App）及配套 **Electron 桌面端上位机**（FF-Dynamometer Studio）。
+基于 **STM32F103C8T6 + INA226 + LM75BD + W25Q80 + ST7789V (320×172)** 的高精度直流小功率计项目，包含嵌入式双区固件（4 KB Bootloader + 60 KB App）及配套 **Electron 桌面端上位机**（FF-Dynamometer）。
 
 ---
 
@@ -17,9 +17,9 @@ FF-dynamometer/
 │   ├── linker/                # Bootloader / App 分区链接脚本
 │   ├── tests/                 # 7 套主机端 C 单元测试 (GCC -Wall -Wextra -Werror)
 │   └── tools/                 # 字库生成 (gen_fonts.py) 与 <=64KB 固件打包 (pack_firmware.py)
-├── host-app/                  # Electron 桌面端上位机 (FF-Dynamometer Studio)
+├── host-app/                  # Electron 桌面端上位机 (FF-Dynamometer)
 │   ├── electron/              # 主进程、preload、USB CDC 协议、串口管理与 OTA
-│   ├── renderer/              # 深色/浅色仪器级界面、HiDPI 多通道示波器、LCD 镜像组件
+│   ├── renderer/              # 仪器工作台界面（深/浅色跟随系统）、HiDPI 示波器、LCD 预览
 │   └── tests/                 # Node.js 协议与 OTA 端到端单元测试
 ├── docs/                      # 设计规范与开发计划文档
 └── README.md
@@ -69,16 +69,16 @@ cmake --build --preset Release
 
 ---
 
-## Electron 上位机 (FF-Dynamometer Studio)
+## Electron 上位机 (FF-Dynamometer)
 
-### 功能亮点
+### 主要功能
 
-- **实时监控**：大字号 `U/V`、`I/A`、`P/W` 指标卡、ST7789V 屏幕 1:1 实时镜像与按键状态同步、多通道 HiDPI Canvas 示波器（十字准星悬浮提示、通道开关、时间窗口、暂停、导出 CSV）
-- **历史记录**：读取板载 W25Q80 环形日志索引、分片批量下载、曲线回放、检索表格、导出 CSV/JSON、确认弹窗清空 Flash
-- **设备配置**：读写 64 字节双扇区 A/B CRC32 配置（分流电阻、增益/偏置校准、OVP/OCP/OTP 阈值、VP% 区间、背光/旋转/反显/BGR）
-- **OTA 固件升级**：拖放或选择 `.bin` 镜像、自动校验 60 KB 上限与 IEEE CRC32、分步进度与速率显示
-- **协议调试 & 按键速查**：TX/RX Hex 帧实时监视器、高频流过滤、手动发送指令、内置双按键交互速查表
-- **双主题切换**：默认深色精密仪器主题，支持一键切换浅色主题
+- **监控**：左侧固定仪表读数栏（`U/V`、`I/A`、`P/W`、`VP%`、温度、等效负载、状态标志与 ST7789V 屏幕预览），右侧全高 HiDPI Canvas 多通道示波器（十字准星游标读数、独立归一化量程、通道开关、时间窗口、暂停、导出 CSV）
+- **记录**：W25Q80 环形日志索引读取、分片批量下载、历史曲线与数据表分屏查看、检索筛选、导出 CSV/JSON、确认弹窗清空 Flash
+- **配置**：64 字节双扇区 A/B CRC32 参数读写（分流电阻、增益/偏置校准、OVP/OCP/OTP 阈值、VP% 区间、背光/旋转/反显/BGR），支持未保存修改提示
+- **升级 (OTA)**：拖放或浏览选择 `.bin` 镜像、自动校验 60 KB 上限与 IEEE CRC32、4 阶段进度与传输速率显示
+- **调试**：USB CDC TX/RX Hex 帧监视器、实时流过滤、手动发包、可折叠实体按键映射表
+- **外观**：跟随系统深/浅色主题，支持右上角切换并持久化到本地
 
 ### 启动与测试
 

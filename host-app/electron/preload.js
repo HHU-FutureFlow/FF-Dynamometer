@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('ffApi', {
   getPathForFile: (file) => webUtils.getPathForFile(file),
+  setNativeTheme: (source) => ipcRenderer.invoke('theme:set', source),
   // Connection
   listPorts: () => ipcRenderer.invoke('serial:listPorts'),
   getSerialSupport: () => ipcRenderer.invoke('serial:support'),
