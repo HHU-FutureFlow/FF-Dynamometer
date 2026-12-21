@@ -22,10 +22,10 @@ jobs:
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Validate repository version & tag alignment
         id: ver
         shell: bash
@@ -53,7 +53,7 @@ jobs:
           if [[ ! -s /tmp/changelog-section.md ]]; then
             echo "::warning::No section found in CHANGELOG.md for version ${{ steps.ver.outputs.version }}"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-changelog
           path: /tmp/changelog-section.md
@@ -64,8 +64,8 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-changelog
           path: /tmp
@@ -94,7 +94,7 @@ jobs:
             --config release.config.json \
             --changelog-file /tmp/changelog-section.md \
             --out dist-fw/firmware-manifest.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-firmware
           path: dist-fw/*
@@ -104,10 +104,10 @@ jobs:
     needs: validate
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: host-app/package-lock.json
       - name: Install dependencies
@@ -132,7 +132,7 @@ jobs:
             cp "$f" out-artifacts/
           done
           ls -lh out-artifacts/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-host-win-x64
           path: out-artifacts/*
@@ -143,11 +143,11 @@ jobs:
     if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-      - uses: actions/download-artifact@v4
+          node-version: "24"
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           path: downloaded-artifacts
@@ -187,7 +187,7 @@ jobs:
           echo "=== Release Body Preview ==="
           cat /tmp/release-body.md
       - name: Publish Draft GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.validate.outputs.tag }}
           name: FF-Dynamometer ${{ needs.validate.outputs.tag }}

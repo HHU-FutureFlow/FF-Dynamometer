@@ -1,6 +1,6 @@
 {
   "name": "ff-dynamometer-host",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "FF-Dynamometer Electron Desktop Host Application",
   "author": "Hohai University FutureFlow Hardware Team",
   "homepage": "https://github.com/HHU-FutureFlow/FF-Dynamometer",
@@ -17,10 +17,10 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
-    "serialport": "^12.0.0"
+    "serialport": "^13.0.0"
   },
   "devDependencies": {
-    "electron": "^35.0.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "license": "MIT"

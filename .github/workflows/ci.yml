@@ -12,10 +12,10 @@ jobs:
     name: Version & Config Check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
       - run: node scripts/version.mjs check
       - run: node --test scripts/version.test.mjs
 
@@ -23,7 +23,7 @@ jobs:
     name: Firmware Tests & Release Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install ARM toolchain & build tools
         run: |
           sudo apt-get update
@@ -47,7 +47,7 @@ jobs:
             --config release.config.json \
             --out /tmp/firmware-manifest.json
       - name: Upload firmware build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-firmware-release
           path: |
@@ -59,10 +59,10 @@ jobs:
     name: Host App Tests (windows-latest)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "24"
           cache: npm
           cache-dependency-path: host-app/package-lock.json
       - name: Install dependencies

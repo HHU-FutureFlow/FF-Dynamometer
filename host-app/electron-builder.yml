@@ -17,7 +17,9 @@ asar: true
 asarUnpack:
   - "**/*.node"
 
-npmRebuild: true
+# @serialport/bindings-cpp@13 ships N-API v8 prebuilds (compatible with Electron's N-API v10),
+# but @electron/rebuild@4.2 does not yet recognize prebuildify@6 filenames (@serialport+bindings-cpp.node).
+npmRebuild: false
 
 publish:
   - provider: github
