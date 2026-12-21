@@ -1,6 +1,6 @@
 # FF-Dynamometer Firmware Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **Historical Document:** This implementation plan records the initial v1.0 firmware bring-up (`2026-12-08`). For current v1.1.0 features, build instructions, and acknowledgments, see [README.md](../../../README.md).
 
 **Goal:** Build complete, production-ready STM32F103C8T6 firmware (`Bootloader + App <= 64 KB`) for the bidirectional XT60 power meter with `320×172 ST7789V` UI, `INA226` (`0.5 mΩ`) + `LM75BD` sensing, `W25Q80` OTA & `0.1 s` circular logging, and `USB CDC` host communication.
 
@@ -8,7 +8,7 @@
 
 **Tech Stack:** C11, CMake + Ninja, `arm-none-eabi-gcc` (target), `C:\msys64\mingw64\bin\gcc.exe` (host unit tests), Python 3 (`tools/pack_firmware.py`), `STM32Cube_FW_F1_V1.8.7` (HAL/LL + STM32 USB Device CDC).
 
-**Spec:** [2026-12-08-ff-dynamometer-firmware-design.md](file:///c:/Users/imagi/Documents/Project/FF-%E5%B0%8F%E5%8A%9F%E7%8E%87%E8%AE%A1/software/FF-dynamometer/docs/superpowers/specs/2026-12-08-ff-dynamometer-firmware-design.md)
+**Spec:** [2026-12-08-ff-dynamometer-firmware-design.md](../specs/2026-12-08-ff-dynamometer-firmware-design.md)
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@
 
 **Files:**
 - Remove stale STM32C0 files (`Drivers/STM32C0xx_HAL_Driver`, `Drivers/CMSIS/Device/ST/STM32C0xx`, `startup_stm32c051xx.s`, `STM32C051xx_FLASH.ld`, `Core/Src/stm32c0xx_*.c`, `Core/Inc/stm32c0xx_*.h`)
-- Import from `C:\Users\imagi\STM32Cube\Repository\STM32Cube_FW_F1_V1.8.7`:
+- Import from `<STM32Cube_Repository>\STM32Cube_FW_F1_V1.8.7`:
   - `Drivers/CMSIS/Include/` & `Drivers/CMSIS/Device/ST/STM32F1xx/`
   - `Drivers/STM32F1xx_HAL_Driver/`
   - `Middlewares/ST/STM32_USB_Device_Library/Core/` & `Class/CDC/`

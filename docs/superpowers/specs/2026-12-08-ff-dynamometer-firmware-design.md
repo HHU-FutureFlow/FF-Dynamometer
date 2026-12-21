@@ -1,9 +1,11 @@
 # FF-Dynamometer Firmware Design Specification
 
+> **Historical Document:** This specification captures the initial v1.0 firmware bring-up design (`2026-12-08`). For current v1.1.0 features (4-page dual-key UI, Electron host app, acknowledgments, and MIT license), see [README.md](../../../README.md).
+
 **Date:** 2026-12-08  
 **Target MCU:** `STM32F103C8T6` (ARM Cortex-M3, LQFP48, 64 KB Flash, 20 KB SRAM, 8 MHz HSE)  
 **Toolchain:** CMake + Ninja + `arm-none-eabi-gcc` + `STM32Cube_FW_F1_V1.8.7`  
-**Hardware Source:** `ProPrj_FRME 彩屏电流表 功率计 双XT60接口_2026-12-07.epro2`
+**Upstream Hardware Reference:** [FRME 彩屏电流表 功率计 双XT60接口](https://oshwhub.com/frostautumn/frme-pm-01a-ky)
 
 ---
 
