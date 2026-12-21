@@ -3,6 +3,7 @@
 #include "meter_engine.h"
 #include "st7789.h"
 #include "test_assert.h"
+#include "ui_anim.h"
 #include "ui_frme.h"
 
 int main(void) {
@@ -89,6 +90,34 @@ int main(void) {
   TEST_ASSERT_EQ_STR(rbuf, "1.2k");
   ui_fmt_uptime(3725U, ubuf);
   TEST_ASSERT_EQ_STR(ubuf, "01:02:05");
+
+  /* Astra fixed-point Q8 exponential easing tests */
+  int32_t pos = ASTRA_Q8(0);
+  int32_t trg = ASTRA_Q8(100);
+  TEST_ASSERT(astra_ease_step(&pos, trg, ASTRA_GAIN_FAST));
+  TEST_ASSERT(pos > ASTRA_Q8(30) && pos < trg);
+  int32_t prev_step = pos;
+  TEST_ASSERT(astra_ease_step(&pos, trg, ASTRA_GAIN_FAST));
+  TEST_ASSERT((pos - prev_step) < prev_step); /* exponential deceleration */
+  for (int k = 0; k < 40; k++) {
+    (void)astra_ease_step(&pos, trg, ASTRA_GAIN_FAST);
+  }
+  TEST_ASSERT(pos == trg);
+  TEST_ASSERT(!astra_ease_step(&pos, trg, ASTRA_GAIN_FAST));
+
+  /* Negative direction convergence (no overshoot) */
+  pos = ASTRA_Q8(50);
+  trg = ASTRA_Q8(-24);
+  for (int k = 0; k < 40; k++) {
+    (void)astra_ease_step(&pos, trg, ASTRA_GAIN_SELECTOR);
+    TEST_ASSERT(pos >= trg);
+  }
+  TEST_ASSERT(pos == trg);
+
+  /* Snap threshold */
+  pos = ASTRA_Q8(10) - ASTRA_SNAP_Q8;
+  TEST_ASSERT(astra_ease_step(&pos, ASTRA_Q8(10), ASTRA_GAIN_MED));
+  TEST_ASSERT(pos == ASTRA_Q8(10));
 
   TEST_SUMMARY("test_ui_format");
 }
