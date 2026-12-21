@@ -71,7 +71,7 @@
 #define BOOT_HOLD_LONG         2U
 
 /* Firmware version constant */
-#define FW_VERSION_U32  0x00010301UL /* v1.3.1 */
+#define FW_VERSION_U32  0x00010302UL /* v1.3.2 */
 #define BL_VERSION_U16  0x0100U      /* v1.0 */
 
 typedef struct __attribute__((packed)) {

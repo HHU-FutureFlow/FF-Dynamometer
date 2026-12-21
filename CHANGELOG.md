@@ -6,12 +6,15 @@
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-22
+
 ### Added
 - **固件**：新增可配置的 Astra 开机与 UI 动效设置（`boot_anim_flags`、`ui_anim_flags`、`anim_speed`、`boot_anim_hold`），并补充对应配置与协议单元测试。
+- **上位机**：在设备配置页新增开机与 UI 动效配置控件（开关各项动效、调节动画速度与开机停留时长）及协议编解码支持。
 
 ### Changed
 - **上位机**：将连接状态标签移至顶部居中胶囊旁并统一样式。
-- **文档与协议**：按开源项目通行规范重写 `README.md` 与 `docs/RELEASING.md`，更新历史设计文档说明；统一署名标识为 **FutureFlow**；开源协议变更为 **PolyForm Noncommercial License 1.0.0**（禁止商用）。
+- **文档与协议**：按主流软硬件开源项目风格重写 `README.md` 与 `docs/RELEASING.md`，更新历史设计文档说明；统一署名标识为 **FutureFlow**；许可协议变更为 **PolyForm Noncommercial License 1.0.0**（禁止商用）。
 
 ### Fixed
 - **上位机**：修复串口下拉选中项透明度显示问题，并将 Win32/Shell/对话框调用延迟到 `RefCell` 借用之外执行。
@@ -86,7 +89,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.2...HEAD
+[1.3.2]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...v1.2.0
