@@ -581,7 +581,7 @@ impl App {
             return;
         }
         self.scanning_ports = true;
-        self.scan_status = "快速扫描中...".into();
+        self.scan_status.clear();
         let snap = self.ports.clone();
         self.spawn_bg(move |q, h| {
             let found = SerialManager::quick_probe_ports(&snap);

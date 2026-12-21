@@ -1342,8 +1342,9 @@ fn draw_connect_modal(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
     let a = app.connect_modal_spring.value.clamp(0.0, 1.0);
 
     let list_rows = app.ports.len().clamp(1, 5);
+    let has_status = !app.scan_status.is_empty();
     let mw = 448.0;
-    let mh = 188.0 + list_rows as f32 * 42.0;
+    let mh = if has_status { 174.0 } else { 150.0 } + list_rows as f32 * 42.0;
     let r = Rect::new((w - mw) * 0.5, (h - mh) * 0.5 + (1.0 - a) * 14.0, mw, mh);
 
     // Block clicks passing behind the modal card; ignore clicks on card body
@@ -1454,7 +1455,7 @@ fn draw_connect_modal(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
             );
             g.text(
                 note,
-                Rect::new(ir.x + 92.0, ir.y, ir.w - 156.0, ir.h),
+                Rect::new(ir.x + 96.0, ir.y, ir.w - 160.0, ir.h),
                 11.0,
                 0,
                 false,
@@ -1473,10 +1474,10 @@ fn draw_connect_modal(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
     }
 
     // Scan result hint line
-    if !app.scan_status.is_empty() {
+    if has_status {
         g.text(
             &app.scan_status,
-            Rect::new(r.x + 22.0, r.y + mh - 74.0, mw - 44.0, 16.0),
+            Rect::new(r.x + 22.0, box_r.y + box_r.h + 12.0, mw - 44.0, 16.0),
             10.5,
             1,
             false,
@@ -1489,8 +1490,8 @@ fn draw_connect_modal(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
     let div_y = r.y + mh - 56.0;
     g.draw_line(r.x + 20.0, div_y, r.x + mw - 20.0, div_y, t.border.with_a(t.border.3 * a), 1.0);
     let by = div_y + 13.0;
-    draw_button(app, g, t, Rect::new(r.x + 20.0, by, 84.0, 30.0), "稍后进入", Action::CloseConnectModal, 920, 0, true);
     let can_conn = !app.ports.is_empty();
+    draw_button(app, g, t, Rect::new(r.x + mw - 196.0, by, 68.0, 30.0), "跳过", Action::CloseConnectModal, 920, 0, true);
     draw_button(app, g, t, Rect::new(r.x + mw - 120.0, by, 100.0, 30.0), "立即连接", Action::ConnectFromModal, 921, 1, can_conn);
 }
 
