@@ -12,12 +12,13 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   validate:
-    name: Validate Version & Changelog
+    name: Validate Version & Scripts
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
@@ -30,12 +31,13 @@ jobs:
         id: ver
         shell: bash
         run: |
+          set -euo pipefail
           if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
             TAG="${GITHUB_REF_NAME}"
             node scripts/version.mjs check --tag "${TAG}"
           else
             node scripts/version.mjs check
-            VER="$(node -e "const fs=require('fs'); console.log(/^version\s*=\s*\"([^\"]+)\"/m.exec(fs.readFileSync('host-app/Cargo.toml','utf8'))[1])")"
+            VER="$(python3 -c 'import tomllib; print(tomllib.load(open("host-app/Cargo.toml", "rb"))["package"]["version"])')"
             TAG="v${VER}"
           fi
           VER="${TAG#v}"
@@ -43,57 +45,32 @@ jobs:
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
       - name: Run script tests
         run: node --test scripts/version.test.mjs
-      - name: Extract changelog notes
-        shell: bash
-        run: |
-          node scripts/changelog.mjs extract \
-            --file CHANGELOG.md \
-            --version "${{ steps.ver.outputs.version }}" \
-            --out /tmp/changelog-section.md
-          if [[ ! -s /tmp/changelog-section.md ]]; then
-            echo "::warning::No section found in CHANGELOG.md for version ${{ steps.ver.outputs.version }}"
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-changelog
-          path: /tmp/changelog-section.md
-          if-no-files-found: ignore
 
   firmware:
     name: Build Firmware & Manifest
     needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-changelog
-          path: /tmp
-      - name: Install ARM toolchain & build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc gcc-arm-none-eabi cmake ninja-build python3
-      - name: Run 7 host-side C unit test suites
-        run: bash firmware/tests/run_all_tests.sh
-      - name: Build Release firmware (<= 64 KB gate)
-        working-directory: firmware
-        run: |
-          cmake --preset Release
-          cmake --build --preset Release
-      - name: Stage firmware binaries & generate firmware-manifest.json
+      - name: Extract changelog notes
         shell: bash
         run: |
-          mkdir -p dist-fw
-          cp firmware/build/Release/FF-PowerMeter-full.bin dist-fw/
-          cp firmware/build/Release/FF-PowerMeter-ota.bin dist-fw/
-          python3 firmware/tools/gen_manifest.py \
+          set -euo pipefail
+          node scripts/changelog.mjs extract \
+            --file CHANGELOG.md \
             --version "${{ needs.validate.outputs.version }}" \
-            --ota dist-fw/FF-PowerMeter-ota.bin \
-            --full dist-fw/FF-PowerMeter-full.bin \
-            --repo "${{ github.repository }}" \
-            --config release.config.json \
-            --changelog-file /tmp/changelog-section.md \
-            --out dist-fw/firmware-manifest.json
+            --out /tmp/changelog-section.md
+          if [[ ! -s /tmp/changelog-section.md ]]; then
+            echo "::warning::No section found in CHANGELOG.md for version ${{ needs.validate.outputs.version }}"
+          fi
+      - uses: ./.github/actions/build-firmware
+        with:
+          version: ${{ needs.validate.outputs.version }}
+          repo: ${{ github.repository }}
+          changelog-file: /tmp/changelog-section.md
+          dist-dir: dist-fw
+          manifest-out: dist-fw/firmware-manifest.json
       - uses: actions/upload-artifact@v7
         with:
           name: release-firmware
@@ -103,6 +80,7 @@ jobs:
     name: Package Host App (win-x64)
     needs: validate
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -115,13 +93,21 @@ jobs:
       - name: Ensure NSIS is available
         shell: pwsh
         run: |
-          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and -not (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe")) {
+          $nsisPaths = @(
+            "C:\Program Files (x86)\NSIS\makensis.exe",
+            "C:\Program Files\NSIS\makensis.exe"
+          )
+          $hasNsis = [bool](Get-Command makensis -ErrorAction SilentlyContinue) -or ($nsisPaths | Where-Object { Test-Path $_ } | Select-Object -First 1)
+          if (-not $hasNsis) {
             choco install nsis -y --no-progress
           }
-      - name: Run host-app tests
+      - name: Run unit tests (release profile to reuse deps)
         working-directory: host-app
-        run: cargo test
-      - name: Build native binaries & delta patch
+        run: cargo test --locked --release --bin ff-powermeter
+      - name: Build release binaries
+        working-directory: host-app
+        run: cargo build --locked --release --bin ff-powermeter --bin mkpatch
+      - name: Package binaries & delta patch
         working-directory: host-app
         shell: pwsh
         env:
@@ -142,7 +128,7 @@ jobs:
               }
             }
           } catch {}
-          node scripts/build-release.mjs --version "${{ needs.validate.outputs.version }}" --repo "${{ github.repository }}" @extra
+          node scripts/build-release.mjs --skip-build --version "${{ needs.validate.outputs.version }}" --repo "${{ github.repository }}" @extra
       - uses: actions/upload-artifact@v7
         with:
           name: release-host-win-x64
@@ -153,6 +139,9 @@ jobs:
     needs: [validate, firmware, host-app]
     if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -165,6 +154,7 @@ jobs:
       - name: Assemble release assets & compute SHA256SUMS
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p dist-all
           shopt -s nullglob
 

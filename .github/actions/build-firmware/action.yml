@@ -1,0 +1,97 @@
+name: Build & Test Firmware
+description: Install cached ARM toolchain, run host-side C unit tests, build Release firmware (<= 64 KB gate), and generate firmware-manifest.json.
+
+inputs:
+  version:
+    description: Firmware semver string (X.Y.Z)
+    required: true
+  repo:
+    description: GitHub repository (owner/name) for manifest URLs
+    required: false
+    default: ""
+  changelog-file:
+    description: Optional markdown file containing extracted changelog notes
+    required: false
+    default: ""
+  dist-dir:
+    description: Optional directory to copy Release binaries into before generating manifest
+    required: false
+    default: ""
+  manifest-out:
+    description: Output path for firmware-manifest.json
+    required: false
+    default: /tmp/firmware-manifest.json
+
+runs:
+  using: composite
+  steps:
+    - name: Cache & install ARM toolchain
+      uses: awalsh128/cache-apt-pkgs-action@v2
+      with:
+        packages: gcc-arm-none-eabi
+        version: "1.0"
+
+    - name: Ensure host build tools are installed
+      shell: bash
+      run: |
+        set -euo pipefail
+        MISSING=""
+        for tool in gcc cmake ninja python3; do
+          if ! command -v "${tool}" >/dev/null 2>&1; then
+            if [[ "${tool}" == "ninja" ]]; then
+              MISSING="${MISSING} ninja-build"
+            else
+              MISSING="${MISSING} ${tool}"
+            fi
+          fi
+        done
+        if [[ -n "${MISSING}" ]]; then
+          sudo apt-get update
+          sudo apt-get install -y ${MISSING}
+        fi
+
+    - name: Run 7 host-side C unit test suites
+      shell: bash
+      run: bash firmware/tests/run_all_tests.sh
+
+    - name: Configure and build Release firmware (<= 64 KB gate)
+      shell: bash
+      working-directory: firmware
+      run: |
+        cmake --preset Release
+        cmake --build --preset Release
+
+    - name: Verify firmware outputs & generate firmware-manifest.json
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_CHANGELOG_FILE: ${{ inputs.changelog-file }}
+        INPUT_DIST_DIR: ${{ inputs.dist-dir }}
+        INPUT_MANIFEST_OUT: ${{ inputs.manifest-out }}
+      run: |
+        set -euo pipefail
+        FW_OUT="firmware/build/Release"
+        test -f "${FW_OUT}/FF-PowerMeter-full.bin"
+        test -f "${FW_OUT}/FF-PowerMeter-ota.bin"
+
+        if [[ -n "${INPUT_DIST_DIR}" ]]; then
+          mkdir -p "${INPUT_DIST_DIR}"
+          cp "${FW_OUT}/FF-PowerMeter-full.bin" "${FW_OUT}/FF-PowerMeter-ota.bin" "${INPUT_DIST_DIR}/"
+          FW_OUT="${INPUT_DIST_DIR}"
+        fi
+
+        ARGS=(
+          --version "${INPUT_VERSION}"
+          --ota "${FW_OUT}/FF-PowerMeter-ota.bin"
+          --full "${FW_OUT}/FF-PowerMeter-full.bin"
+          --config release.config.json
+          --out "${INPUT_MANIFEST_OUT}"
+        )
+        if [[ -n "${INPUT_REPO}" ]]; then
+          ARGS+=(--repo "${INPUT_REPO}")
+        fi
+        if [[ -n "${INPUT_CHANGELOG_FILE}" && -f "${INPUT_CHANGELOG_FILE}" ]]; then
+          ARGS+=(--changelog-file "${INPUT_CHANGELOG_FILE}")
+        fi
+        python3 firmware/tools/gen_manifest.py "${ARGS[@]}"

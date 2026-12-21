@@ -4,68 +4,102 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   version-check:
-    name: Version & Config Check
+    name: Version, Config & Change Filter
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      firmware: ${{ steps.changes.outputs.firmware }}
+      host: ${{ steps.changes.outputs.host }}
+      pkg_version: ${{ steps.changes.outputs.pkg_version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Detect changed areas & read package version
+        id: changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="$(python3 -c 'import tomllib; print(tomllib.load(open("host-app/Cargo.toml", "rb"))["package"]["version"])')"
+          echo "pkg_version=${VER}" >> "${GITHUB_OUTPUT}"
+
+          if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+            FILES="$(git diff --name-only HEAD^1 HEAD)"
+            echo "Changed files:"
+            printf '%s\n' "${FILES}"
+          else
+            echo "::warning::Not a PR merge commit; running all checks"
+            echo "firmware=true" >> "${GITHUB_OUTPUT}"
+            echo "host=true" >> "${GITHUB_OUTPUT}"
+            echo "run_version=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          match_re() {
+            if printf '%s\n' "${FILES}" | grep -Eq "$1"; then
+              echo "true"
+            else
+              echo "false"
+            fi
+          }
+
+          echo "firmware=$(match_re '^(firmware/|release\.config\.json$|\.github/workflows/ci\.yml$|\.github/actions/build-firmware/)')" >> "${GITHUB_OUTPUT}"
+          echo "host=$(match_re '^(host-app/|\.github/workflows/ci\.yml$)')" >> "${GITHUB_OUTPUT}"
+          echo "run_version=$(match_re '^(host-app/Cargo\.toml$|host-app/app\.manifest$|firmware/Common/Inc/fw_layout\.h$|release\.config\.json$|scripts/|\.github/workflows/ci\.yml$)')" >> "${GITHUB_OUTPUT}"
+
       - uses: actions/setup-node@v7
+        if: steps.changes.outputs.run_version == 'true'
         with:
           node-version: "24"
-      - run: node scripts/version.mjs check
-      - run: node --test scripts/version.test.mjs
+
+      - name: Validate version alignment
+        if: steps.changes.outputs.run_version == 'true'
+        run: node scripts/version.mjs check
+
+      - name: Run script tests
+        if: steps.changes.outputs.run_version == 'true'
+        run: node --test scripts/version.test.mjs
 
   firmware:
     name: Firmware Tests & Release Build
+    needs: version-check
+    if: needs.version-check.outputs.firmware == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Install ARM toolchain & build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc gcc-arm-none-eabi cmake ninja-build python3
-      - name: Run 7 host-side C unit test suites
-        run: bash firmware/tests/run_all_tests.sh
-      - name: Configure and build Release firmware (<= 64 KB gate)
-        working-directory: firmware
-        run: |
-          cmake --preset Release
-          cmake --build --preset Release
-      - name: Verify firmware outputs & generate manifest smoke check
-        run: |
-          test -f firmware/build/Release/FF-PowerMeter-full.bin
-          test -f firmware/build/Release/FF-PowerMeter-ota.bin
-          VER="$(node -e "const fs=require('fs'); console.log(/^version\s*=\s*\"([^\"]+)\"/m.exec(fs.readFileSync('host-app/Cargo.toml','utf8'))[1])")"
-          python3 firmware/tools/gen_manifest.py \
-            --version "${VER}" \
-            --ota firmware/build/Release/FF-PowerMeter-ota.bin \
-            --full firmware/build/Release/FF-PowerMeter-full.bin \
-            --config release.config.json \
-            --out /tmp/firmware-manifest.json
-      - uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/build-firmware
         with:
-          name: ci-firmware-release
-          path: |
-            firmware/build/Release/FF-PowerMeter-full.bin
-            firmware/build/Release/FF-PowerMeter-ota.bin
-          retention-days: 7
+          version: ${{ needs.version-check.outputs.pkg_version }}
 
   host-app:
     name: Host App Tests & Build (windows-latest)
+    needs: version-check
+    if: needs.version-check.outputs.host == 'true'
     runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      # Faster linking in PR CI; release.yml retains fat LTO from Cargo.toml.
+      CARGO_PROFILE_RELEASE_LTO: thin
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: host-app
-      - name: Run unit tests
+      - name: Run unit tests (release profile to reuse deps)
         working-directory: host-app
-        run: cargo test
-      - name: Build release binary
+        run: cargo test --locked --release --bin ff-powermeter
+      - name: Build release binaries
         working-directory: host-app
-        run: cargo build --release --bin ff-powermeter --bin mkpatch
+        run: cargo build --locked --release --bin ff-powermeter --bin mkpatch
