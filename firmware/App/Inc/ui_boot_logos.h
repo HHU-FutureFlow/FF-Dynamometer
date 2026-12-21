@@ -4,12 +4,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define BOOT_FF_MARK_W 184U
-#define BOOT_FF_MARK_H 90U
-#define BOOT_FF_WORD_W 184U
-#define BOOT_FF_WORD_H 21U
-#define BOOT_TF_LOGO_W 224U
-#define BOOT_TF_LOGO_H 117U
+#define BOOT_FF_MARK_W 144U
+#define BOOT_FF_MARK_H 70U
+#define BOOT_FF_WORD_W 144U
+#define BOOT_FF_WORD_H 16U
+#define BOOT_TF_LOGO_W 172U
+#define BOOT_TF_LOGO_H 90U
 
 extern const uint8_t g_boot_ff_mark_rle[];
 extern const uint32_t g_boot_ff_mark_rle_len;

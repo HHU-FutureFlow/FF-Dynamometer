@@ -21,8 +21,8 @@ DEFAULT_FF_PNG = r"D:\D-Project\PoboCon\FUTURE FLOW\PNG\02.png"
 DEFAULT_TF_PNG = r"C:\Users\imagi\Pictures\个人\logo\4.0-Tec\无底黑字.png"
 
 # Target display dimensions (320x172 ST7789V)
-FF_W, FF_MARK_H, FF_WORD_H = 184, 90, 21
-TF_W = 224
+FF_W, FF_MARK_H, FF_WORD_H = 144, 70, 16
+TF_W = 172
 
 
 def crop_alpha(im: Image.Image, thresh: int = 10) -> Image.Image:
