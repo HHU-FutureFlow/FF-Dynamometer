@@ -39,15 +39,14 @@ jobs:
         run: |
           test -f firmware/build/Release/FF-PowerMeter-full.bin
           test -f firmware/build/Release/FF-PowerMeter-ota.bin
-          VER="$(node -p "require('./host-app/package.json').version")"
+          VER="$(node -e "const fs=require('fs'); console.log(/^version\s*=\s*\"([^\"]+)\"/m.exec(fs.readFileSync('host-app/Cargo.toml','utf8'))[1])")"
           python3 firmware/tools/gen_manifest.py \
             --version "${VER}" \
             --ota firmware/build/Release/FF-PowerMeter-ota.bin \
             --full firmware/build/Release/FF-PowerMeter-full.bin \
             --config release.config.json \
             --out /tmp/firmware-manifest.json
-      - name: Upload firmware build artifacts
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: ci-firmware-release
           path: |
@@ -56,18 +55,17 @@ jobs:
           retention-days: 7
 
   host-app:
-    name: Host App Tests (windows-latest)
+    name: Host App Tests & Build (windows-latest)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
         with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: host-app/package-lock.json
-      - name: Install dependencies
-        working-directory: host-app
-        run: npm ci
+          workspaces: host-app
       - name: Run unit tests
         working-directory: host-app
-        run: npm test
+        run: cargo test
+      - name: Build release binary
+        working-directory: host-app
+        run: cargo build --release --bin ff-powermeter --bin mkpatch

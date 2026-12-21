@@ -3,11 +3,11 @@
  * Unified version checker & bumper for FF-PowerMeter.
  *
  * Syncs:
- *   - host-app/package.json         ("version")
- *   - host-app/package-lock.json    ("version" and packages[""].version)
+ *   - host-app/Cargo.toml             (version = "X.Y.Z")
+ *   - host-app/app.manifest           (assemblyIdentity version="X.Y.Z.0")
  *   - firmware/Common/Inc/fw_layout.h (FW_VERSION_U32)
  * Validates:
- *   - release.config.json           (minHostVersion, minBootloaderVersion)
+ *   - release.config.json             (minHostVersion, minBootloaderVersion)
  *   - optional --tag vX.Y.Z
  */
 import fs from 'node:fs';
@@ -20,6 +20,8 @@ export const REPO_ROOT = path.resolve(__dirname, '..');
 
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_RE = /^v(\d+)\.(\d+)\.(\d+)$/;
+const CARGO_VER_RE = /^(\s*version\s*=\s*")([^"]+)(")/m;
+const MANIFEST_VER_RE = /(<assemblyIdentity\s+version=")(\d+\.\d+\.\d+\.\d+)(")/;
 const FW_VER_RE = /(#define\s+FW_VERSION_U32\s+)(0x[0-9A-Fa-f]{8})UL(\s*\/\*\s*v[^*]*\*\/)?/;
 
 export function parseSemver(input) {
@@ -58,37 +60,33 @@ export function u32HexToSemver(hexStr) {
 
 function readRepoPaths(rootDir) {
   return {
-    pkgPath: path.join(rootDir, 'host-app', 'package.json'),
-    lockPath: path.join(rootDir, 'host-app', 'package-lock.json'),
+    cargoPath: path.join(rootDir, 'host-app', 'Cargo.toml'),
+    manifestPath: path.join(rootDir, 'host-app', 'app.manifest'),
     fwHeaderPath: path.join(rootDir, 'firmware', 'Common', 'Inc', 'fw_layout.h'),
     releaseConfigPath: path.join(rootDir, 'release.config.json'),
   };
 }
 
 export function checkVersions({ rootDir = REPO_ROOT, tag = null } = {}) {
-  const { pkgPath, lockPath, fwHeaderPath, releaseConfigPath } = readRepoPaths(rootDir);
+  const { cargoPath, manifestPath, fwHeaderPath, releaseConfigPath } = readRepoPaths(rootDir);
   const errors = [];
 
-  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-  const pkgVer = pkg.version;
-  if (!parseSemver(pkgVer)) {
-    errors.push(`host-app/package.json version "${pkgVer}" is not a valid 0..255 X.Y.Z semver`);
+  const cargoText = fs.readFileSync(cargoPath, 'utf8');
+  const cm = CARGO_VER_RE.exec(cargoText);
+  const hostVer = cm ? cm[2] : null;
+  if (!hostVer || !parseSemver(hostVer)) {
+    errors.push(`host-app/Cargo.toml version "${hostVer}" is not a valid 0..255 X.Y.Z semver`);
   }
 
-  let lockVer = null;
-  let lockRootPkgVer = null;
-  if (fs.existsSync(lockPath)) {
-    const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-    lockVer = lock.version;
-    lockRootPkgVer = lock.packages?.['']?.version ?? null;
-    if (lockVer !== pkgVer) {
-      errors.push(`host-app/package-lock.json version (${lockVer}) != host-app/package.json (${pkgVer})`);
-    }
-    if (lockRootPkgVer !== null && lockRootPkgVer !== pkgVer) {
-      errors.push(`host-app/package-lock.json packages[""].version (${lockRootPkgVer}) != host-app/package.json (${pkgVer})`);
+  if (fs.existsSync(manifestPath)) {
+    const mfText = fs.readFileSync(manifestPath, 'utf8');
+    const mm = MANIFEST_VER_RE.exec(mfText);
+    const expected = hostVer ? `${hostVer}.0` : null;
+    if (!mm || (expected && mm[2] !== expected)) {
+      errors.push(`host-app/app.manifest version (${mm?.[2]}) != ${expected}`);
     }
   } else {
-    errors.push('Missing host-app/package-lock.json');
+    errors.push('Missing host-app/app.manifest');
   }
 
   const fwHeader = fs.readFileSync(fwHeaderPath, 'utf8');
@@ -100,8 +98,8 @@ export function checkVersions({ rootDir = REPO_ROOT, tag = null } = {}) {
   } else {
     fwHex = `0x${fwMatch[2].slice(2).toUpperCase()}`;
     fwVer = u32HexToSemver(fwHex);
-    if (fwVer !== pkgVer) {
-      errors.push(`firmware/Common/Inc/fw_layout.h FW_VERSION_U32 (${fwHex} = ${fwVer}) != host-app/package.json (${pkgVer})`);
+    if (fwVer !== hostVer) {
+      errors.push(`firmware/Common/Inc/fw_layout.h FW_VERSION_U32 (${fwHex} = ${fwVer}) != host-app/Cargo.toml (${hostVer})`);
     }
   }
 
@@ -126,18 +124,17 @@ export function checkVersions({ rootDir = REPO_ROOT, tag = null } = {}) {
       const tagVer = `${tagMatch[1]}.${tagMatch[2]}.${tagMatch[3]}`;
       if (!parseSemver(tagVer)) {
         errors.push(`Tag "${tag}" components must each be within 0..255`);
-      } else if (tagVer !== pkgVer) {
-        errors.push(`Tag "${tag}" (${tagVer}) != repository version (${pkgVer})`);
+      } else if (tagVer !== hostVer) {
+        errors.push(`Tag "${tag}" (${tagVer}) != repository version (${hostVer})`);
       }
     }
   }
 
   return {
     ok: errors.length === 0,
-    version: pkgVer,
+    version: hostVer,
     fwVersion: fwVer,
     fwHex,
-    lockVersion: lockVer,
     releaseConfig,
     errors,
   };
@@ -148,23 +145,18 @@ export function bumpVersion(newVersion, { rootDir = REPO_ROOT, dryRun = false } 
   if (!parsed) {
     throw new Error(`Invalid version "${newVersion}". Expected MAJOR.MINOR.PATCH with each component in 0..255.`);
   }
-  const { pkgPath, lockPath, fwHeaderPath } = readRepoPaths(rootDir);
+  const { cargoPath, manifestPath, fwHeaderPath } = readRepoPaths(rootDir);
   const fwHex = semverToU32Hex(parsed.text);
 
-  const pkgText = fs.readFileSync(pkgPath, 'utf8');
-  const pkg = JSON.parse(pkgText);
-  const prevVersion = pkg.version;
-  pkg.version = parsed.text;
-  const nextPkgText = `${JSON.stringify(pkg, null, 2)}\n`;
+  const cargoText = fs.readFileSync(cargoPath, 'utf8');
+  const cm = CARGO_VER_RE.exec(cargoText);
+  if (!cm) throw new Error('Could not find version in host-app/Cargo.toml');
+  const prevVersion = cm[2];
+  const nextCargoText = cargoText.replace(CARGO_VER_RE, `$1${parsed.text}$3`);
 
-  const lockText = fs.readFileSync(lockPath, 'utf8');
-  const lock = JSON.parse(lockText);
-  lock.version = parsed.text;
-  if (lock.packages && lock.packages['']) {
-    lock.packages[''].version = parsed.text;
-  }
-  const lockEol = lockText.includes('\r\n') ? '\r\n' : '\n';
-  const nextLockText = `${JSON.stringify(lock, null, 2).replace(/\n/g, lockEol)}${lockEol}`;
+  const mfText = fs.readFileSync(manifestPath, 'utf8');
+  if (!MANIFEST_VER_RE.test(mfText)) throw new Error('Could not find version in host-app/app.manifest');
+  const nextMfText = mfText.replace(MANIFEST_VER_RE, `$1${parsed.text}.0$3`);
 
   const fwText = fs.readFileSync(fwHeaderPath, 'utf8');
   if (!FW_VER_RE.test(fwText)) {
@@ -173,8 +165,8 @@ export function bumpVersion(newVersion, { rootDir = REPO_ROOT, dryRun = false } 
   const nextFwText = fwText.replace(FW_VER_RE, `$1${fwHex}UL /* v${parsed.text} */`);
 
   if (!dryRun) {
-    fs.writeFileSync(pkgPath, nextPkgText, 'utf8');
-    fs.writeFileSync(lockPath, nextLockText, 'utf8');
+    fs.writeFileSync(cargoPath, nextCargoText, 'utf8');
+    fs.writeFileSync(manifestPath, nextMfText, 'utf8');
     fs.writeFileSync(fwHeaderPath, nextFwText, 'utf8');
   }
 
@@ -184,8 +176,8 @@ export function bumpVersion(newVersion, { rootDir = REPO_ROOT, dryRun = false } 
     fwHex,
     dryRun,
     updatedFiles: [
-      'host-app/package.json',
-      'host-app/package-lock.json',
+      'host-app/Cargo.toml',
+      'host-app/app.manifest',
       'firmware/Common/Inc/fw_layout.h',
     ],
   };
@@ -196,9 +188,7 @@ function runCli(argv) {
   if (cmd === 'check') {
     let tag = null;
     for (let i = 1; i < argv.length; i++) {
-      if (argv[i] === '--tag' && argv[i + 1]) {
-        tag = argv[++i];
-      }
+      if (argv[i] === '--tag' && argv[i + 1]) tag = argv[++i];
     }
     const res = checkVersions({ tag });
     if (!res.ok) {
@@ -225,14 +215,6 @@ function runCli(argv) {
     const mode = dryRun ? 'DRY-RUN' : 'UPDATED';
     console.log(`[VERSION ${mode}] ${res.previousVersion} -> ${res.version} (FW_VERSION_U32=${res.fwHex})`);
     for (const f of res.updatedFiles) console.log(`  - ${f}`);
-    if (!dryRun) {
-      console.log('\nNext steps:');
-      console.log(`  1. Update CHANGELOG.md with a "## [${res.version}] - YYYY-MM-DD" section`);
-      console.log(`  2. git add host-app/package.json host-app/package-lock.json firmware/Common/Inc/fw_layout.h CHANGELOG.md`);
-      console.log(`  3. git commit -m "chore(release): v${res.version}"`);
-      console.log(`  4. git tag -a v${res.version} -m "Release v${res.version}"`);
-      console.log(`  5. git push origin main --follow-tags`);
-    }
     return;
   }
 

@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
+### Changed
+- 上位机迁移至原生 Rust + Win32 + Direct2D + DirectWrite + WinHTTP 架构（无 Electron / 无 WebView2 / 无 Tokio 运行时）：
+  - 单文件便携版约 `608 KB`（原 `311.8 MB`），NSIS 安装包约 `404 KB`（原 `108.4 MB`）
+  - 单进程运行，高分屏（144 DPI）实测工作集约 `66 MB` / 私有内存约 `51 MB`，空闲 CPU 占 `0%`
+  - 保留并增强五视图（实时监控、历史记录、设备配置、固件与更新、协议终端），支持深浅主题切换、弹簧物理过渡动画、平滑示波曲线与实时屏幕镜像
+  - 上位机更新支持 `qbsdiff` 二进制增量补丁原地热替换；同时提供兼容 `v1.2.0` 自动更新器的 `latest.yml` 与迁移安装包（静默卸载旧版并自动迁移配置）
+- 更新 CI/Release 工作流与 `scripts/version.mjs`，切换至 Cargo + NSIS 发布流程。
+
 ## [1.2.0] - 2026-12-22
 
 ### Breaking Changes
@@ -49,7 +59,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/tag/v1.1.0

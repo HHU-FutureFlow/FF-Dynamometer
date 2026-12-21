@@ -1,9 +1,6 @@
 build/
-!host-app/build/
-!host-app/build/**
 firmware/build/
-host-app/node_modules/
-host-app/dist/
+host-app/target/
 host-app/release/
 .superpowers/
 .cache/
