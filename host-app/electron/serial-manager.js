@@ -21,10 +21,6 @@ class SerialManager extends EventEmitter {
     this.pending = []; // queue of { rcmd, resolve, reject, timer }
   }
 
-  getSerialSupport() {
-    return { available: !!SerialPort, error: serialportError };
-  }
-
   async listPorts() {
     const out = [];
     if (!SerialPort) return out;

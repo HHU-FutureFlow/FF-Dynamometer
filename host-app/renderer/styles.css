@@ -917,7 +917,6 @@ kbd {
   color: var(--text-dim);
 }
 .flag-led.active-warn { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
-.flag-led.active-err { background: var(--err-bg); border-color: var(--err); color: var(--err); }
 .flag-led.active-ok { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
 .flag-led.active-info { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
@@ -1519,7 +1518,6 @@ kbd {
   .nav-indicator { outline: 2px solid Highlight; }
   .ch-btn[aria-pressed="true"] { outline: 1px solid Highlight; }
   .flag-led.active-warn,
-  .flag-led.active-err,
   .flag-led.active-ok,
   .flag-led.active-info { outline: 2px solid Highlight; }
 }

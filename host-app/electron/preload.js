@@ -7,7 +7,6 @@ contextBridge.exposeInMainWorld('ffApi', {
   setNativeTheme: (source) => ipcRenderer.invoke('theme:set', source),
   // Connection
   listPorts: () => ipcRenderer.invoke('serial:listPorts'),
-  getSerialSupport: () => ipcRenderer.invoke('serial:support'),
   connect: (portPath, baudRate) => ipcRenderer.invoke('serial:connect', { portPath, baudRate }),
   disconnect: () => ipcRenderer.invoke('serial:disconnect'),
 

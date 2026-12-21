@@ -125,7 +125,7 @@ async function main() {
   const lr = proto.decodeLogRead(logPl);
   check(lr.count === 1 && lr.records[0].seq === 42 && lr.records[0].powerW === 24, 'decodeLogRead slice');
 
-  // 6. SerialManager excludes any virtual simulator port
+  // 6. SerialManager lifecycle & port enumeration
   const sm = new SerialManager();
   const ports = await sm.listPorts();
   check(!ports.some((p) => p.path === 'SIMULATOR'), 'SerialManager does not expose SIMULATOR');

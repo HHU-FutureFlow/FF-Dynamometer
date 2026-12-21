@@ -57,7 +57,6 @@ ipcMain.handle('theme:set', (_evt, source) => {
 });
 
 ipcMain.handle('serial:listPorts', async () => serial.listPorts());
-ipcMain.handle('serial:support', async () => serial.getSerialSupport());
 
 ipcMain.handle('serial:connect', async (_evt, { portPath, baudRate }) => {
   return serial.connect(portPath, baudRate || 115200);
