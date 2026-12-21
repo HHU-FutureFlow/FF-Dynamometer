@@ -436,50 +436,109 @@
         </section>
 
         <!-- VIEW 4: OTA FIRMWARE UPDATE -->
-        <section id="view-ota" role="tabpanel" aria-labelledby="tab-ota" class="panel panel-scroll" hidden>
-          <article class="surface ota-sheet">
-            <div class="card-head">
-              <div>
-                <h2 class="view-title">OTA 固件升级</h2>
-                <p class="card-sub">镜像写入 W25Q80 暂存区并校验 IEEE CRC32，重启后由 4 KB Bootloader 原子刷写</p>
+        <section id="view-ota" role="tabpanel" aria-labelledby="tab-ota" class="panel panel-ota" hidden>
+          <div class="view-head">
+            <div>
+              <h2 class="view-title">OTA 固件升级</h2>
+              <p class="card-sub">镜像写入 W25Q80 暂存区并校验 IEEE CRC32，重启后由 4 KB Bootloader 原子刷写</p>
+            </div>
+            <span class="tag-mono">MAX 60 KB</span>
+          </div>
+
+          <article class="surface ota-card">
+            <div class="ota-drop" id="ota-dropzone" data-has-file="false">
+              <div class="ota-drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M10 13V3.5m0 0L6.5 7M10 3.5 13.5 7"/>
+                  <path d="M3.5 13.5v1.8A1.7 1.7 0 0 0 5.2 17h9.6a1.7 1.7 0 0 0 1.7-1.7v-1.8"/>
+                </svg>
               </div>
-              <span class="tag-mono">MAX 60 KB</span>
+              <div class="ota-file-summary">
+                <div class="ota-file-title-row">
+                  <strong class="ota-file-name" id="ota-file-name">拖放 FF-dynamometer-ota.bin 至此处</strong>
+                  <span class="ota-file-badge" id="ota-file-badge" hidden></span>
+                </div>
+                <div class="ota-file-path" id="ota-path-display" title="尚未选择固件文件">
+                  <span class="ota-path-dir" id="ota-path-dir">支持本地 .bin 固件二进制文件，上限 61,440 B (60 KB)</span><span class="ota-path-tail" id="ota-path-tail"></span>
+                </div>
+              </div>
+              <button type="button" class="ctrl" id="btn-ota-pick">浏览文件...</button>
             </div>
 
-            <div class="ota-drop" id="ota-dropzone">
-              <input type="text" id="ota-path-display" class="ctrl mono ota-path" readonly placeholder="拖放 FF-dynamometer-ota.bin 至此处，或点击浏览选择" aria-label="固件文件路径" />
-              <button type="button" class="ctrl ctrl-primary" id="btn-ota-pick">浏览文件...</button>
-            </div>
-
-            <div class="kpi-row ota-meta" id="ota-meta" hidden>
-              <div class="kpi-cell"><span>文件大小</span><strong id="ota-size">--</strong></div>
-              <div class="kpi-cell"><span>CRC32 校验</span><strong id="ota-crc">--</strong></div>
-              <div class="kpi-cell"><span>分片 (256 B)</span><strong id="ota-chunks">--</strong></div>
-              <div class="kpi-cell">
-                <span>目标版本</span>
-                <input type="text" id="ota-version" class="ctrl ctrl-sm mono" value="v1.1.0" aria-label="目标版本号" />
+            <div class="ota-meta" id="ota-meta">
+              <div class="ota-meta-cell">
+                <span class="ota-meta-label">文件大小</span>
+                <strong class="ota-meta-val" id="ota-size">--</strong>
+                <div class="ota-cap-row">
+                  <div class="ota-cap-track"><div class="ota-cap-fill" id="ota-cap-fill"></div></div>
+                  <span class="ota-meta-sub" id="ota-size-sub">0 / 60.0 KB</span>
+                </div>
+              </div>
+              <div class="ota-meta-cell">
+                <span class="ota-meta-label">CRC32 校验</span>
+                <strong class="ota-meta-val" id="ota-crc">--</strong>
+                <span class="ota-meta-sub">IEEE 802.3</span>
+              </div>
+              <div class="ota-meta-cell">
+                <span class="ota-meta-label">分片数量</span>
+                <strong class="ota-meta-val" id="ota-chunks">--</strong>
+                <span class="ota-meta-sub">256 B / 包</span>
+              </div>
+              <div class="ota-meta-cell">
+                <label class="ota-meta-label" for="ota-version">目标版本</label>
+                <input type="text" id="ota-version" class="ctrl ctrl-sm mono ota-ver-input" value="v1.1.0" />
+                <span class="ota-meta-sub">写入升级头元数据</span>
               </div>
             </div>
 
             <ol class="ota-steps" aria-label="升级步骤">
-              <li class="ota-step" data-step="begin">1. OTA_BEGIN</li>
-              <li class="ota-step" data-step="data">2. 传输分片</li>
-              <li class="ota-step" data-step="commit">3. 校验提交</li>
-              <li class="ota-step" data-step="done">4. 重启刷写</li>
+              <li class="ota-step" data-step="begin">
+                <span class="ota-step-dot" aria-hidden="true"><span>1</span></span>
+                <span class="ota-step-title">OTA_BEGIN</span>
+                <span class="ota-step-sub">擦除暂存区</span>
+              </li>
+              <li class="ota-step" data-step="data">
+                <span class="ota-step-dot" aria-hidden="true"><span>2</span></span>
+                <span class="ota-step-title">传输分片</span>
+                <span class="ota-step-sub">256 B 写入</span>
+              </li>
+              <li class="ota-step" data-step="commit">
+                <span class="ota-step-dot" aria-hidden="true"><span>3</span></span>
+                <span class="ota-step-title">校验提交</span>
+                <span class="ota-step-sub">IEEE CRC32</span>
+              </li>
+              <li class="ota-step" data-step="done">
+                <span class="ota-step-dot" aria-hidden="true"><span>4</span></span>
+                <span class="ota-step-title">重启刷写</span>
+                <span class="ota-step-sub">Bootloader</span>
+              </li>
             </ol>
 
-            <div class="ota-actions">
-              <button type="button" class="ctrl ctrl-primary" id="btn-ota-start" disabled>开始升级</button>
-              <div class="prog-row ota-prog" id="ota-progress-wrap" hidden>
-                <div class="prog-track"><div class="prog-fill" id="ota-progress-bar"></div></div>
-                <span class="prog-text" id="ota-progress-text">0%</span>
+            <div class="ota-run-panel" id="ota-progress-wrap" data-state="idle">
+              <div class="ota-run-top">
+                <div class="ota-status-wrap" role="status" aria-live="polite">
+                  <span class="ota-status-dot" aria-hidden="true"></span>
+                  <span id="ota-hint">请先选择 .bin 固件文件</span>
+                </div>
+                <div class="ota-run-right">
+                  <span class="ota-prog-stats" id="ota-progress-text">0% · 等待开始</span>
+                  <button type="button" class="ctrl ctrl-primary" id="btn-ota-start" disabled>开始升级</button>
+                </div>
               </div>
-              <span class="card-sub push-right" id="ota-hint">升级期间请勿断开 USB 供电</span>
+              <progress id="ota-progress-bar" class="ota-progress" max="100" value="0" aria-label="OTA 升级进度"></progress>
             </div>
+          </article>
 
-            <div class="log-box-wrap">
-              <div class="pane-head"><span class="card-title">升级日志</span></div>
-              <pre class="log-view ota-log" id="ota-log">等待选择 .bin 固件文件。</pre>
+          <article class="surface ota-log-card">
+            <div class="pane-head">
+              <span class="card-title">升级日志</span>
+              <div class="btn-row">
+                <span class="pane-meta" id="ota-log-meta">0 条</span>
+                <button type="button" class="ctrl ctrl-sm" id="btn-ota-log-clear">清空日志</button>
+              </div>
+            </div>
+            <div class="log-view ota-log" id="ota-log" role="log" aria-live="off">
+              <div class="ota-log-empty">等待选择 .bin 固件文件。</div>
             </div>
           </article>
         </section>

@@ -243,6 +243,9 @@
     $('btn-cfg-save').disabled = !connected;
     $('btn-manual-send').disabled = !connected;
     $('btn-ota-start').disabled = !connected || !state.otaFile || !state.otaFile.validSize;
+    if (state.otaFile && state.otaFile.validSize && $('ota-progress-wrap').dataset.state !== 'running' && $('ota-progress-wrap').dataset.state !== 'done') {
+      setOtaRunState(connected ? 'ready' : 'idle', connected ? '固件与设备已就绪，点击「开始升级」执行 OTA' : '固件已就绪，请先在顶部连接设备');
+    }
 
     if (!connected) {
       setGlobalBadge('offline', 'OFFLINE');
@@ -706,19 +709,137 @@
   });
 
   // ==================== OTA Firmware Update ====================
+  let otaLogCount = 0;
+  let otaDataLineEl = null;
+
+  function splitFirmwarePath(fullPath) {
+    const str = String(fullPath || '');
+    const sepIdx = Math.max(str.lastIndexOf('\\'), str.lastIndexOf('/'));
+    if (sepIdx < 0) return { dir: '', tail: '', name: str };
+    const name = str.slice(sepIdx + 1);
+    const dirWithSep = str.slice(0, sepIdx + 1);
+    const dirNoTrail = dirWithSep.slice(0, -1);
+    const prevSep = Math.max(dirNoTrail.lastIndexOf('\\'), dirNoTrail.lastIndexOf('/'));
+    if (prevSep >= 0) {
+      return {
+        dir: dirWithSep.slice(0, prevSep + 1),
+        tail: dirWithSep.slice(prevSep + 1),
+        name,
+      };
+    }
+    return { dir: '', tail: dirWithSep, name };
+  }
+
+  function setOtaRunState(mode, hintText) {
+    const panel = $('ota-progress-wrap');
+    panel.dataset.state = mode;
+    if (hintText !== undefined) $('ota-hint').textContent = hintText;
+  }
+
+  function resetOtaSteps() {
+    for (const el of document.querySelectorAll('.ota-step')) {
+      el.className = 'ota-step';
+    }
+  }
+
+  function clearOtaLog(emptyText = '日志已清空。') {
+    otaLogCount = 0;
+    otaDataLineEl = null;
+    const box = $('ota-log');
+    box.replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'ota-log-empty';
+    empty.textContent = emptyText;
+    box.appendChild(empty);
+    $('ota-log-meta').textContent = '0 条';
+  }
+
+  function writeOtaLog(level, tag, message, replaceDataLine = false) {
+    const box = $('ota-log');
+    const empty = box.querySelector('.ota-log-empty');
+    if (empty) empty.remove();
+
+    const tsText = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+
+    if (replaceDataLine && otaDataLineEl) {
+      otaDataLineEl.querySelector('.ota-log-ts').textContent = tsText;
+      otaDataLineEl.querySelector('.ota-log-msg').textContent = message;
+      box.scrollTop = box.scrollHeight;
+      return;
+    }
+
+    const row = document.createElement('div');
+    row.className = `ota-log-line ${level}`;
+
+    const ts = document.createElement('span');
+    ts.className = 'ota-log-ts';
+    ts.textContent = tsText;
+
+    const badge = document.createElement('span');
+    badge.className = 'ota-log-tag';
+    badge.textContent = `[${tag}]`;
+
+    const msg = document.createElement('span');
+    msg.className = 'ota-log-msg';
+    msg.textContent = message;
+
+    row.append(ts, badge, msg);
+    box.appendChild(row);
+    otaLogCount++;
+    $('ota-log-meta').textContent = `${otaLogCount} 条`;
+    if (replaceDataLine) otaDataLineEl = row;
+    else otaDataLineEl = null;
+    box.scrollTop = box.scrollHeight;
+  }
+
   function setOtaFileInfo(info) {
     state.otaFile = info;
     if (!info) return;
-    $('ota-path-display').value = info.filePath;
-    $('ota-meta').hidden = false;
-    $('ota-size').textContent = `${info.size.toLocaleString()} B (${(info.size / 1024).toFixed(1)} KB)`;
+    const parts = splitFirmwarePath(info.filePath);
+    const dzEl = $('ota-dropzone');
+    dzEl.dataset.hasFile = 'true';
+    dzEl.dataset.invalid = info.validSize ? 'false' : 'true';
+    $('ota-file-name').textContent = parts.name;
+    $('ota-path-display').title = info.filePath;
+    $('ota-path-dir').textContent = parts.dir;
+    $('ota-path-tail').textContent = parts.tail;
+    $('btn-ota-pick').textContent = '更换文件...';
+
+    const badge = $('ota-file-badge');
+    badge.hidden = false;
+    badge.className = `ota-file-badge ${info.validSize ? 'ok' : 'err'}`;
+    badge.textContent = info.validSize ? '校验通过' : '超出 60 KB';
+
+    const ratio = Math.min(100, (info.size / info.maxSize) * 100);
+    $('ota-size').textContent = `${info.size.toLocaleString()} B`;
     $('ota-size').style.color = info.validSize ? 'var(--ok)' : 'var(--err)';
+    $('ota-size-sub').textContent = `${(info.size / 1024).toFixed(1)} / ${(info.maxSize / 1024).toFixed(1)} KB (${ratio.toFixed(0)}%)`;
+    const capFill = $('ota-cap-fill');
+    capFill.style.width = `${ratio.toFixed(1)}%`;
+    capFill.className = `ota-cap-fill${!info.validSize ? ' err' : ratio > 90 ? ' warn' : ''}`;
+
     $('ota-crc').textContent = info.crc32Hex;
-    $('ota-chunks').textContent = String(info.chunks);
-    $('ota-log').textContent =
-      `FILE  ${info.filePath}\n` +
-      `SIZE  ${info.size} / ${info.maxSize} B (${info.validSize ? 'OK' : 'EXCEEDS 60 KB LIMIT'})\n` +
-      `CRC32 ${info.crc32Hex}\n`;
+    $('ota-chunks').textContent = `${info.chunks} 包`;
+
+    resetOtaSteps();
+    $('ota-progress-bar').value = 0;
+    $('ota-progress-text').textContent = '0% · 等待开始';
+    if (!info.validSize) {
+      setOtaRunState('error', `固件超出 60 KB 上限 (${info.size.toLocaleString()} / ${info.maxSize.toLocaleString()} B)`);
+    } else if (!state.connected) {
+      setOtaRunState('idle', '固件已就绪，请先在顶部连接设备');
+    } else {
+      setOtaRunState('ready', '固件与设备已就绪，点击「开始升级」执行 OTA');
+    }
+
+    clearOtaLog();
+    writeOtaLog('info', 'FILE', info.filePath);
+    writeOtaLog(
+      info.validSize ? 'info' : 'err',
+      'SIZE',
+      `${info.size.toLocaleString()} / ${info.maxSize.toLocaleString()} B (${info.validSize ? 'OK' : 'EXCEEDS 60 KB LIMIT'})`
+    );
+    writeOtaLog('info', 'CRC32', info.crc32Hex);
     $('btn-ota-start').disabled = !state.connected || !info.validSize;
   }
 
@@ -726,6 +847,8 @@
     const info = await window.ffApi.pickFirmwareFile();
     if (info) setOtaFileInfo(info);
   });
+
+  $('btn-ota-log-clear').addEventListener('click', () => clearOtaLog());
 
   const dz = $('ota-dropzone');
   dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
@@ -746,16 +869,24 @@
 
   $('btn-ota-start').addEventListener('click', async () => {
     if (!state.otaFile || !state.otaFile.validSize) return;
-    $('ota-progress-wrap').hidden = false;
     $('btn-ota-start').disabled = true;
-    for (const el of document.querySelectorAll('.ota-step')) el.className = 'ota-step';
+    $('btn-ota-pick').disabled = true;
+    resetOtaSteps();
+    otaDataLineEl = null;
+    $('ota-progress-bar').value = 0;
+    $('ota-progress-text').textContent = '0% · 准备中...';
+    setOtaRunState('running', '升级进行中，请勿断开 USB 供电');
     try {
       await window.ffApi.startOta(state.otaFile.filePath, $('ota-version').value);
       toast('OTA 提交完成，设备即将重启更新', 'ok');
     } catch (err) {
-      $('ota-log').textContent += `[ERR] ${err.message}\n`;
+      const activeStep = document.querySelector('.ota-step.active');
+      if (activeStep) activeStep.className = 'ota-step error';
+      setOtaRunState('error', `升级失败: ${err.message}`);
+      writeOtaLog('err', 'ERR', err.message);
       toast(`OTA 失败: ${err.message}`, 'err');
     } finally {
+      $('btn-ota-pick').disabled = false;
       $('btn-ota-start').disabled = !state.connected || !state.otaFile || !state.otaFile.validSize;
     }
   });
@@ -810,16 +941,27 @@
   });
 
   window.ffApi.onOtaProgress((p) => {
-    $('ota-progress-bar').style.width = `${p.pct}%`;
-    $('ota-progress-text').textContent = `${p.pct}% ${(p.speedBps / 1024).toFixed(1)} KB/s`;
+    $('ota-progress-bar').value = p.pct;
+    const speedKbps = (p.speedBps / 1024).toFixed(1);
+    const sentStr = p.sent.toLocaleString();
+    const totalStr = p.total.toLocaleString();
+    $('ota-progress-text').textContent = `${p.pct}% · ${sentStr} / ${totalStr} B · ${speedKbps} KB/s`;
+
     const order = ['begin', 'data', 'commit', 'done'];
     const idx = order.indexOf(p.stage);
     for (const el of document.querySelectorAll('.ota-step')) {
       const sIdx = order.indexOf(el.dataset.step);
       el.className = 'ota-step' + (sIdx < idx || p.stage === 'done' ? ' done' : sIdx === idx ? ' active' : '');
     }
-    $('ota-log').textContent += `[${p.stage.toUpperCase()}] ${p.message}\n`;
-    $('ota-log').scrollTop = $('ota-log').scrollHeight;
+
+    if (p.stage === 'done') {
+      setOtaRunState('done', 'OTA 提交成功，设备即将重启并由 Bootloader 刷写新固件');
+    } else {
+      setOtaRunState('running', '升级进行中，请勿断开 USB 供电');
+    }
+
+    const isData = p.stage === 'data';
+    writeOtaLog(p.stage, p.stage.toUpperCase(), p.message, isData);
   });
 
   // Init
