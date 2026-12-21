@@ -28,10 +28,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsZoomed, KillTimer, LoadCursorW, LoadIconW, PostQuitMessage, RegisterClassW, SetTimer,
     ShowWindow, TranslateMessage, CW_USEDEFAULT, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION,
     HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, IDC_ARROW, MSG, NCCALCSIZE_PARAMS,
-    SW_SHOW, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED, WM_DROPFILES, WM_GETMINMAXINFO,
-    WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCCALCSIZE,
-    WM_NCHITTEST, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
-    WS_OVERLAPPEDWINDOW, WS_THICKFRAME, MINMAXINFO,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_CHAR, WM_CLOSE, WM_DESTROY, WM_DPICHANGED,
+    WM_DROPFILES, WM_GETMINMAXINFO, WM_KEYDOWN, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_MOUSEWHEEL, WM_NCCALCSIZE, WM_NCHITTEST, WM_PAINT, WM_SIZE, WM_TIMER, WNDCLASSW,
+    WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_OVERLAPPEDWINDOW, WS_THICKFRAME, MINMAXINFO,
+    PostMessageW,
 };
 
 const TIMER_ANIM: usize = 1;
@@ -137,9 +138,10 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let dip_y = ly as f32 / s;
             if dip_y < 44.0 {
                 let over_interactive = HOST.with(|c| {
-                    c.borrow()
-                        .as_ref()
-                        .is_some_and(|h| hit_test_key(&h.app, dip_x, dip_y).is_some())
+                    c.try_borrow()
+                        .ok()
+                        .and_then(|g| g.as_ref().map(|h| hit_test_key(&h.app, dip_x, dip_y).is_some()))
+                        .unwrap_or(false)
                 });
                 if !over_interactive {
                     return LRESULT(HTCAPTION as isize);
@@ -157,6 +159,9 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_SIZE => {
             let pw = (lp.0 & 0xFFFF) as u32;
             let ph = ((lp.0 >> 16) & 0xFFFF) as u32;
+            if pw == 0 || ph == 0 {
+                return LRESULT(0);
+            }
             let dpi = unsafe { GetDpiForWindow(hwnd) } as f32;
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
@@ -232,6 +237,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         }
         WM_LBUTTONDOWN => {
             let (x, y) = pt_dip(hwnd, lp);
+            let mut deferred_win: Option<Action> = None;
+            let mut deferred_dwm_dark: Option<bool> = None;
+            let mut deferred_url: Option<String> = None;
+            let mut deferred_save: Option<(&'static str, &'static str, &'static str, String)> = None;
+            let mut deferred_pick = false;
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
                     if h.app.view == app::ViewId::Config && h.app.bl_slider_rect.contains(x, y) {
@@ -254,7 +264,29 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                             h.app.port_menu_open = false;
                             h.app.port_menu_spring.target = 0.0;
                         }
-                        h.app.handle_action(act);
+                        match act {
+                            Action::WinMin | Action::WinMax | Action::WinClose => {
+                                h.app.pressed_key = 0;
+                                deferred_win = Some(act);
+                            }
+                            Action::ToggleTheme => {
+                                h.app.handle_action(act);
+                                deferred_dwm_dark = Some(h.app.dark);
+                            }
+                            Action::FwNotes | Action::AppNotes => {
+                                h.app.pressed_key = 0;
+                                deferred_url = h.app.notes_url(act);
+                            }
+                            Action::OtaPick => {
+                                h.app.pressed_key = 0;
+                                deferred_pick = true;
+                            }
+                            Action::ExportLiveCsv | Action::LogExportCsv | Action::LogExportJson => {
+                                h.app.pressed_key = 0;
+                                deferred_save = h.app.prepare_export(act);
+                            }
+                            _ => h.app.handle_action(act),
+                        }
                     } else {
                         h.app.active_field = None;
                         if h.app.port_menu_open {
@@ -265,6 +297,57 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     request_paint(hwnd, h);
                 }
             });
+            // Run window state changes, DWM calls, shell opens, and modal dialogs strictly outside
+            // HOST.borrow_mut(), because Windows synchronously dispatches WM_SIZE / WM_PAINT /
+            // WM_TIMER / COM/DDE messages re-entrantly into wnd_proc.
+            if let Some(act) = deferred_win {
+                match act {
+                    Action::WinMin => unsafe {
+                        let _ = ShowWindow(hwnd, SW_MINIMIZE);
+                    },
+                    Action::WinMax => unsafe {
+                        let zoomed = IsZoomed(hwnd).as_bool();
+                        let _ = ShowWindow(hwnd, if zoomed { SW_RESTORE } else { SW_MAXIMIZE });
+                    },
+                    Action::WinClose => unsafe {
+                        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                    },
+                    _ => {}
+                }
+            } else if let Some(dark) = deferred_dwm_dark {
+                app::apply_dwm_chrome_hwnd(hwnd, dark);
+            } else if let Some(url) = deferred_url {
+                if let Err(e) = app::open_url(&url) {
+                    HOST.with(|c| {
+                        if let Some(h) = c.borrow_mut().as_mut() {
+                            h.app.push_toast(e, 2);
+                            request_paint(hwnd, h);
+                        }
+                    });
+                }
+            } else if deferred_pick {
+                if let Some(path) = app::pick_firmware_dialog(hwnd) {
+                    HOST.with(|c| {
+                        if let Some(h) = c.borrow_mut().as_mut() {
+                            h.app.load_firmware_path(path);
+                            request_paint(hwnd, h);
+                        }
+                    });
+                }
+            } else if let Some((default_name, label, ext, content)) = deferred_save {
+                if let Some(path) = app::save_file_dialog(hwnd, default_name, label, ext) {
+                    let res = std::fs::write(&path, content);
+                    HOST.with(|c| {
+                        if let Some(h) = c.borrow_mut().as_mut() {
+                            match res {
+                                Ok(()) => h.app.push_toast(format!("已导出 {label}"), 1),
+                                Err(e) => h.app.push_toast(format!("导出失败: {e}"), 2),
+                            }
+                            request_paint(hwnd, h);
+                        }
+                    });
+                }
+            }
             LRESULT(0)
         }
         WM_LBUTTONUP => {
@@ -307,6 +390,12 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_KEYDOWN => {
             let vk = wp.0 as i32;
             let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+            // Read clipboard before borrowing HOST so OpenClipboard cannot re-enter mid-borrow.
+            let clip_text = if ctrl && vk == 'V' as i32 {
+                app::read_clipboard_text(hwnd)
+            } else {
+                None
+            };
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
                     if vk == VK_ESCAPE.0 as i32 {
@@ -322,7 +411,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                     }
                     if let Some(fid) = h.app.active_field {
                         if ctrl && vk == 'V' as i32 {
-                            if let Some(clip) = app::read_clipboard_text(hwnd) {
+                            if let Some(ref clip) = clip_text {
                                 h.app.field_mut(fid).push_str(clip.trim());
                                 mark_field_dirty(&mut h.app, fid);
                             }

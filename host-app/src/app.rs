@@ -538,22 +538,7 @@ impl App {
     }
 
     pub fn apply_dwm_chrome(&self) {
-        let dark_val: i32 = if self.dark { 1 } else { 0 };
-        let corner = DWMWCP_ROUND;
-        unsafe {
-            let _ = DwmSetWindowAttribute(
-                self.hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                &dark_val as *const i32 as *const _,
-                std::mem::size_of::<i32>() as u32,
-            );
-            let _ = DwmSetWindowAttribute(
-                self.hwnd,
-                DWMWA_WINDOW_CORNER_PREFERENCE,
-                &corner as *const _ as *const _,
-                std::mem::size_of_val(&corner) as u32,
-            );
-        }
+        apply_dwm_chrome_hwnd(self.hwnd, self.dark);
     }
 
     pub fn refresh_ports(&mut self) {
@@ -1009,36 +994,64 @@ impl App {
         }
     }
 
+    pub fn notes_url(&self, action: Action) -> Option<String> {
+        match action {
+            Action::FwNotes => self.fw_check.as_ref().map(|c| c.manifest.notes_url.clone()),
+            Action::AppNotes => self.host_check.as_ref().map(|c| c.notes_url.clone()),
+            _ => None,
+        }
+    }
+
+    pub fn prepare_export(
+        &mut self,
+        action: Action,
+    ) -> Option<(&'static str, &'static str, &'static str, String)> {
+        match action {
+            Action::ExportLiveCsv => {
+                if self.live_points.is_empty() {
+                    self.push_toast("暂无数据", 0);
+                    return None;
+                }
+                let mut rows = vec!["t_s,voltage_v,current_a,power_w,temp_c".to_string()];
+                for p in &self.live_points {
+                    rows.push(format!("{:.2},{:.4},{:.4},{:.3},{:.2}", p.t_s, p.u, p.i, p.p, p.t));
+                }
+                Some(("ff-powermeter-live.csv", "CSV", "csv", rows.join("\n")))
+            }
+            Action::LogExportCsv => {
+                if self.hist_records.is_empty() {
+                    return None;
+                }
+                let mut rows = vec!["seq,uptime_s,voltage_v,current_a,power_w,temp_c".to_string()];
+                for r in &self.hist_records {
+                    rows.push(format!(
+                        "{},{:.2},{:.4},{:.4},{:.3},{:.2}",
+                        r.seq, r.uptime_s, r.voltage_v, r.current_a, r.power_w, r.temp_c
+                    ));
+                }
+                Some(("ff-powermeter-logs.csv", "CSV", "csv", rows.join("\n")))
+            }
+            Action::LogExportJson => {
+                if self.hist_records.is_empty() {
+                    return None;
+                }
+                serde_json::to_string_pretty(&self.hist_records)
+                    .ok()
+                    .map(|json| ("ff-powermeter-logs.json", "JSON", "json", json))
+            }
+            _ => None,
+        }
+    }
+
     pub fn handle_action(&mut self, action: Action) {
         match action {
-            Action::WinMin => unsafe {
-                let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(
-                    self.hwnd,
-                    windows::Win32::UI::WindowsAndMessaging::SW_MINIMIZE,
-                );
-            },
-            Action::WinMax => unsafe {
-                let zoomed = windows::Win32::UI::WindowsAndMessaging::IsZoomed(self.hwnd).as_bool();
-                let cmd = if zoomed {
-                    windows::Win32::UI::WindowsAndMessaging::SW_RESTORE
-                } else {
-                    windows::Win32::UI::WindowsAndMessaging::SW_MAXIMIZE
-                };
-                let _ = windows::Win32::UI::WindowsAndMessaging::ShowWindow(self.hwnd, cmd);
-            },
-            Action::WinClose => unsafe {
-                let _ = PostMessageW(
-                    Some(self.hwnd),
-                    windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
-            },
+            // Handled outside HOST.borrow_mut() in main.rs to avoid Win32 message re-entrancy.
+            Action::WinMin | Action::WinMax | Action::WinClose => {}
             Action::ToggleTheme => {
                 self.dark = !self.dark;
                 self.settings.dark_mode = Some(self.dark);
                 let _ = updater::save_settings(&self.settings);
-                self.apply_dwm_chrome();
+                // DwmSetWindowAttribute is applied outside HOST.borrow_mut() in main.rs.
             }
             Action::Nav(v) => {
                 if v != self.view {
@@ -1182,17 +1195,8 @@ impl App {
                 self.spark_i.clear();
                 self.spark_p.clear();
             }
-            Action::ExportLiveCsv => {
-                if self.live_points.is_empty() {
-                    self.push_toast("暂无数据", 0);
-                    return;
-                }
-                let mut rows = vec!["t_s,voltage_v,current_a,power_w,temp_c".to_string()];
-                for p in &self.live_points {
-                    rows.push(format!("{:.2},{:.4},{:.4},{:.3},{:.2}", p.t_s, p.u, p.i, p.p, p.t));
-                }
-                self.save_dialog_text("ff-powermeter-live.csv", "CSV", "csv", &rows.join("\n"));
-            }
+            // Handled outside HOST.borrow_mut() in main.rs to avoid modal dialog re-entrancy.
+            Action::ExportLiveCsv | Action::LogExportCsv | Action::LogExportJson => {}
             Action::LogInfo => self.trigger_log_info(),
             Action::LogDownload => {
                 if !self.connected { return; }
@@ -1261,20 +1265,6 @@ impl App {
                         });
                     push_ev(&q, h, BgEvent::LogsCleared(r));
                 });
-            }
-            Action::LogExportCsv => {
-                if self.hist_records.is_empty() { return; }
-                let mut rows = vec!["seq,uptime_s,voltage_v,current_a,power_w,temp_c".to_string()];
-                for r in &self.hist_records {
-                    rows.push(format!("{},{:.2},{:.4},{:.4},{:.3},{:.2}", r.seq, r.uptime_s, r.voltage_v, r.current_a, r.power_w, r.temp_c));
-                }
-                self.save_dialog_text("ff-powermeter-logs.csv", "CSV", "csv", &rows.join("\n"));
-            }
-            Action::LogExportJson => {
-                if self.hist_records.is_empty() { return; }
-                if let Ok(json) = serde_json::to_string_pretty(&self.hist_records) {
-                    self.save_dialog_text("ff-powermeter-logs.json", "JSON", "json", &json);
-                }
             }
             Action::CfgRead => {
                 if !self.connected { return; }
@@ -1352,16 +1342,9 @@ impl App {
                     push_ev(&q, h, BgEvent::FwDlDone(r));
                 });
             }
-            Action::FwNotes => {
-                if let Some(c) = &self.fw_check {
-                    open_url(&c.manifest.notes_url);
-                }
-            }
-            Action::OtaPick => {
-                if let Some(p) = pick_firmware_dialog(self.hwnd) {
-                    self.load_firmware_path(p);
-                }
-            }
+            // Handled outside HOST.borrow_mut() in main.rs so ShellExecuteW / FileOpenDialog
+            // cannot pump COM/DDE/Win32 messages re-entrantly while HOST is borrowed.
+            Action::FwNotes | Action::AppNotes | Action::OtaPick => {}
             Action::OtaStart => {
                 if !self.connected || self.ota_busy { return; }
                 let Some(meta) = &self.ota_file else { return };
@@ -1419,11 +1402,6 @@ impl App {
                     });
                     push_ev(&q, h, BgEvent::AppDlDone(r));
                 });
-            }
-            Action::AppNotes => {
-                if let Some(c) = &self.host_check {
-                    open_url(&c.notes_url);
-                }
             }
             Action::ToggleAutoCheck => {
                 self.settings.auto_check_updates = !self.settings.auto_check_updates;
@@ -1512,14 +1490,24 @@ impl App {
             push_ev(&q, h, BgEvent::LogInfo(r));
         });
     }
+}
 
-    fn save_dialog_text(&mut self, default_name: &str, label: &str, ext: &str, content: &str) {
-        if let Some(path) = save_file_dialog(self.hwnd, default_name, label, ext) {
-            match std::fs::write(&path, content) {
-                Ok(()) => self.push_toast(format!("已导出 {label}"), 1),
-                Err(e) => self.push_toast(format!("导出失败: {e}"), 2),
-            }
-        }
+pub fn apply_dwm_chrome_hwnd(hwnd: HWND, dark: bool) {
+    let dark_val: i32 = if dark { 1 } else { 0 };
+    let corner = DWMWCP_ROUND;
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &dark_val as *const i32 as *const _,
+            std::mem::size_of::<i32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &corner as *const _ as *const _,
+            std::mem::size_of_val(&corner) as u32,
+        );
     }
 }
 
@@ -1592,19 +1580,25 @@ fn system_prefers_dark() -> bool {
     if ok { val == 0 } else { true }
 }
 
-fn open_url(url: &str) {
-    if crate::http::validate_safe_url(url, false).is_err() {
-        return;
-    }
+pub fn open_url(url: &str) -> Result<(), String> {
+    crate::http::validate_safe_url(url, false)?;
     let w: Vec<u16> = url.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
-        let _ = ShellExecuteW(None, None, PCWSTR(w.as_ptr()), None, None, SW_SHOWNORMAL);
+        let co_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let hinst = ShellExecuteW(None, None, PCWSTR(w.as_ptr()), None, None, SW_SHOWNORMAL);
+        if co_ok {
+            CoUninitialize();
+        }
+        if (hinst.0 as isize) <= 32 {
+            return Err(format!("无法打开链接 (错误码 {})", hinst.0 as isize));
+        }
     }
+    Ok(())
 }
 
-fn pick_firmware_dialog(hwnd: HWND) -> Option<PathBuf> {
+pub fn pick_firmware_dialog(hwnd: HWND) -> Option<PathBuf> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let co_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let res = (|| -> Option<PathBuf> {
             let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let name: Vec<u16> = "固件文件 (.bin)\0".encode_utf16().collect();
@@ -1624,14 +1618,16 @@ fn pick_firmware_dialog(hwnd: HWND) -> Option<PathBuf> {
             CoTaskMemFree(Some(pw.0 as *const _));
             Some(PathBuf::from(s))
         })();
-        CoUninitialize();
+        if co_ok {
+            CoUninitialize();
+        }
         res
     }
 }
 
-fn save_file_dialog(hwnd: HWND, default_name: &str, label: &str, ext: &str) -> Option<PathBuf> {
+pub fn save_file_dialog(hwnd: HWND, default_name: &str, label: &str, ext: &str) -> Option<PathBuf> {
     unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let co_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
         let res = (|| -> Option<PathBuf> {
             let dlg: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
             let name: Vec<u16> = format!("{label}\0").encode_utf16().collect();
@@ -1655,7 +1651,9 @@ fn save_file_dialog(hwnd: HWND, default_name: &str, label: &str, ext: &str) -> O
             CoTaskMemFree(Some(pw.0 as *const _));
             Some(PathBuf::from(s))
         })();
-        CoUninitialize();
+        if co_ok {
+            CoUninitialize();
+        }
         res
     }
 }
