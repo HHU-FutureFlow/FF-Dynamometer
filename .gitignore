@@ -5,6 +5,11 @@ firmware/build/
 host-app/node_modules/
 host-app/dist/
 host-app/release/
+host-app-next/node_modules/
+host-app-next/dist/
+host-app-next/release/
+host-app-next/src-tauri/target/
+host-app-next/src-tauri/gen/
 .superpowers/
 .cache/
 *.exe

@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="color-scheme" content="light dark" />
+  <script src="./theme-init.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FF-PowerMeter</title>
+</head>
+<body>
+  <div class="window-shell">
+    <!-- Custom Frameless Titlebar -->
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="tb-brand" data-tauri-drag-region>
+        <div class="brand-glyph" aria-hidden="true">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none">
+            <path d="M1.8 10.4h2.8l2-5.4 3.1 8.4 2.2-5 1.3 2h3" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <span class="tb-title" data-tauri-drag-region>FF-PowerMeter</span>
+      </div>
+
+      <div class="conn-pill" role="toolbar" aria-label="串口连接">
+        <span class="conn-dot" id="conn-dot" aria-hidden="true"></span>
+        <select id="port-select" class="pill-select" aria-label="选择串口设备">
+          <option value="">未检测到设备</option>
+        </select>
+        <button type="button" class="pill-icon-btn" id="btn-refresh-ports" title="刷新串口" aria-label="刷新串口">
+          <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.2 6.6A5.3 5.3 0 1 0 13.5 9.6"/>
+            <path d="M13.5 3.2v3.4h-3.4"/>
+          </svg>
+        </button>
+        <span class="pill-divider" aria-hidden="true"></span>
+        <button type="button" class="pill-action pill-primary" id="btn-connect">连接</button>
+        <button type="button" class="pill-action" id="btn-stream" disabled>暂停</button>
+      </div>
+
+      <div class="tb-right" data-tauri-drag-region>
+        <div class="state-chip" id="global-state-badge" data-state="offline" aria-live="polite">
+          <span class="state-led" aria-hidden="true"></span>
+          <span id="global-state-text">离线</span>
+        </div>
+        <div class="win-controls" aria-label="窗口控制">
+          <button type="button" class="win-btn" id="btn-win-min" aria-label="最小化">
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M1 6h10" stroke="currentColor" stroke-width="1.1"/></svg>
+          </button>
+          <button type="button" class="win-btn" id="btn-win-max" aria-label="最大化">
+            <svg viewBox="0 0 12 12" width="10" height="10" fill="none" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1" stroke="currentColor" stroke-width="1.1"/></svg>
+          </button>
+          <button type="button" class="win-btn win-close" id="btn-win-close" aria-label="关闭">
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" stroke="currentColor" stroke-width="1.15" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <!-- Left Rail -->
+      <aside class="sidebar" aria-label="导航">
+        <nav class="nav-list" role="tablist" aria-orientation="vertical" aria-label="功能导航">
+          <span class="nav-indicator" id="nav-indicator" aria-hidden="true"></span>
+          <button type="button" class="nav-item" role="tab" id="tab-live" aria-selected="true" data-view="live">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.8 9.2h2.7l2-4.8 3.1 9.2 2.2-6.2 1.5 1.8h2.9"/>
+            </svg>
+            <span>实时监控</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-logs" aria-selected="false" data-view="logs">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.6" y="2.6" width="12.8" height="12.8" rx="2.4"/>
+              <path d="M5.6 6.2h6.8M5.6 9h6.8M5.6 11.8h4.2"/>
+            </svg>
+            <span>历史记录</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-config" aria-selected="false" data-view="config">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 5.2h12M3 9h12M3 12.8h12"/>
+              <circle cx="6.2" cy="5.2" r="1.4" fill="var(--bg-sidebar)"/>
+              <circle cx="11.8" cy="9" r="1.4" fill="var(--bg-sidebar)"/>
+              <circle cx="7.8" cy="12.8" r="1.4" fill="var(--bg-sidebar)"/>
+            </svg>
+            <span>参数配置</span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-ota" aria-selected="false" data-view="ota">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 11.5V2.8m0 0L5.8 6M9 2.8L12.2 6"/>
+              <path d="M3 12.2v1.6a1.4 1.4 0 0 0 1.4 1.4h9.2a1.4 1.4 0 0 0 1.4-1.4v-1.6"/>
+            </svg>
+            <span>固件与更新</span>
+            <span class="nav-dot" id="ota-nav-badge" hidden aria-label="有可用更新"></span>
+          </button>
+          <button type="button" class="nav-item" role="tab" id="tab-console" aria-selected="false" data-view="console">
+            <svg viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="3" width="14" height="12" rx="2.4"/>
+              <path d="m5 6.8 2.8 2.4L5 11.6M9.3 11.6h3.7"/>
+            </svg>
+            <span>协议调试</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="device-card" aria-label="设备信息">
+            <div class="dc-row"><span>固件</span><strong id="sb-fw">--</strong></div>
+            <div class="dc-row"><span>引导</span><strong id="sb-bl">--</strong></div>
+            <div class="dc-row"><span>存储</span><strong id="sb-flash">--</strong></div>
+            <div class="dc-row"><span>记录</span><strong id="sb-logs">--</strong></div>
+          </div>
+
+          <button type="button" class="ver-chip" id="btn-sidebar-ver" title="检查更新">
+            <span id="sb-app-ver">v1.2.0</span>
+            <span class="ver-pill" id="sb-app-upd-pill" hidden>可更新</span>
+          </button>
+
+          <button type="button" class="theme-btn" id="btn-theme" aria-label="切换外观">
+            <svg class="icon-to-light" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.8"/>
+              <path d="M8 1.6v1.5M8 12.9v1.5M1.6 8h1.5M12.9 8h1.5M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M12.5 3.5l-1.1 1.1M4.6 11.4l-1.1 1.1"/>
+            </svg>
+            <svg class="icon-to-dark" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.2 9.8A5.5 5.5 0 1 1 6.2 2.8a4.3 4.3 0 0 0 7 7z"/>
+            </svg>
+            <span class="label-to-light">浅色外观</span>
+            <span class="label-to-dark">深色外观</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Stage -->
+      <main class="workspace" id="workspace">
+        <!-- VIEW 1: LIVE -->
+        <section id="view-live" role="tabpanel" aria-labelledby="tab-live" class="panel panel-live">
+          <div class="hero-row">
+            <div class="meter-grid">
+              <article class="surface meter-card meter-u">
+                <canvas class="spark-bg" id="spark-u" aria-hidden="true"></canvas>
+                <div class="mc-content">
+                  <div class="mc-head">
+                    <span class="mc-label"><span class="ch-dot dot-u"></span>电压</span>
+                    <span class="mc-meta" id="live-u-range">-- ~ --</span>
+                  </div>
+                  <div class="mc-readout">
+                    <span class="mc-val" id="live-u">0.000</span>
+                    <span class="mc-unit">V</span>
+                  </div>
+                  <div class="vp-row">
+                    <div class="vp-track"><div class="vp-fill" id="live-vp-bar"></div></div>
+                    <span class="vp-pct" id="live-vp-text">0%</span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="surface meter-card meter-i">
+                <canvas class="spark-bg" id="spark-i" aria-hidden="true"></canvas>
+                <div class="mc-content">
+                  <div class="mc-head">
+                    <span class="mc-label"><span class="ch-dot dot-i"></span>电流</span>
+                    <span class="mc-meta" id="live-i-dir">IDLE</span>
+                  </div>
+                  <div class="mc-readout">
+                    <span class="mc-val" id="live-i">0.000</span>
+                    <span class="mc-unit">A</span>
+                  </div>
+                  <div class="mc-foot">
+                    <span>峰值 <strong id="live-i-max">0.000 A</strong></span>
+                    <span>电量 <strong id="live-ah">0.000 Ah</strong></span>
+                  </div>
+                </div>
+              </article>
+
+              <article class="surface meter-card meter-p">
+                <canvas class="spark-bg" id="spark-p" aria-hidden="true"></canvas>
+                <div class="mc-content">
+                  <div class="mc-head">
+                    <span class="mc-label"><span class="ch-dot dot-p"></span>功率</span>
+                    <span class="mc-meta" id="live-p-avg">均值 0.00 W</span>
+                  </div>
+                  <div class="mc-readout">
+                    <span class="mc-val" id="live-p">0.000</span>
+                    <span class="mc-unit">W</span>
+                  </div>
+                  <div class="mc-foot">
+                    <span>峰值 <strong id="live-p-max">0.00 W</strong></span>
+                    <span>能量 <strong id="live-wh">0.000 Wh</strong></span>
+                  </div>
+                </div>
+              </article>
+            </div>
+
+            <!-- Compact Hardware Screen Mirror -->
+            <article class="surface lcd-card">
+              <div class="lcd-head">
+                <span>屏幕预览</span>
+                <span class="tag-mono" id="mirror-page-label">MAIN</span>
+              </div>
+              <div class="lcd-bezel">
+                <div class="lcd-screen" id="lcd-screen">
+                  <div class="lcd-row">
+                    <span class="lcd-cap cap-u">U/V</span>
+                    <span class="lcd-big" id="lcd-u">0.000</span>
+                  </div>
+                  <div class="lcd-row">
+                    <span class="lcd-cap cap-i">I/A</span>
+                    <span class="lcd-big" id="lcd-i">NULL</span>
+                  </div>
+                  <div class="lcd-row">
+                    <span class="lcd-cap cap-p">P/W</span>
+                    <span class="lcd-big" id="lcd-p">NULL</span>
+                  </div>
+                  <div class="lcd-vp-strip"><div class="lcd-vp-fill" id="lcd-vp-fill"></div></div>
+                  <div class="lcd-footer">
+                    <span id="lcd-vp">VP 000%</span>
+                    <span id="lcd-energy">0.00Ah 0.0Wh</span>
+                    <span id="lcd-temp">25°C</span>
+                    <span class="lcd-state" id="lcd-state">RUN</span>
+                  </div>
+                </div>
+              </div>
+              <div class="lcd-keys">
+                <div class="hw-key" id="hw-key1"><kbd>K1</kbd><span>切页 / 冻结</span></div>
+                <div class="hw-key" id="hw-key2"><kbd>K2</kbd><span>子项 / 清零</span></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="surface telem-strip">
+            <div class="ts-item"><span>温度</span><strong id="live-temp">-- °C</strong></div>
+            <span class="ts-sep" aria-hidden="true"></span>
+            <div class="ts-item"><span>负载</span><strong id="live-rload">--</strong></div>
+            <span class="ts-sep" aria-hidden="true"></span>
+            <div class="ts-item"><span>时长</span><strong id="live-uptime">00:00:00</strong></div>
+            <span class="ts-sep" aria-hidden="true"></span>
+            <div class="ts-item"><span>序号</span><strong id="live-seq">#0</strong></div>
+            <span class="ts-sep" aria-hidden="true"></span>
+            <div class="flags-row" role="group" aria-label="状态标志">
+              <span class="flag-led" id="flag-ov">OV</span>
+              <span class="flag-led" id="flag-oc">OC</span>
+              <span class="flag-led" id="flag-ot">OT</span>
+              <span class="flag-led" id="flag-rev">REV</span>
+              <span class="flag-led" id="flag-hld">HLD</span>
+              <span class="flag-led" id="flag-rec">REC</span>
+            </div>
+            <button type="button" class="ctrl ctrl-sm ctrl-danger-outline push-right" id="btn-energy-reset" disabled>清零统计</button>
+          </div>
+
+          <article class="surface scope-card">
+            <div class="scope-toolbar">
+              <span class="scope-title">实时波形</span>
+              <div class="ch-group" role="group" aria-label="通道开关">
+                <button type="button" class="ch-btn ch-u" data-ch="u" aria-pressed="true"><span class="ch-dot dot-u"></span>U</button>
+                <button type="button" class="ch-btn ch-i" data-ch="i" aria-pressed="true"><span class="ch-dot dot-i"></span>I</button>
+                <button type="button" class="ch-btn ch-p" data-ch="p" aria-pressed="true"><span class="ch-dot dot-p"></span>P</button>
+                <button type="button" class="ch-btn ch-t" data-ch="t" aria-pressed="false"><span class="ch-dot dot-t"></span>T</button>
+              </div>
+              <div class="scope-actions">
+                <select id="chart-window" class="ctrl ctrl-sm" aria-label="时间窗口">
+                  <option value="100">10s</option>
+                  <option value="300" selected>30s</option>
+                  <option value="600">60s</option>
+                  <option value="0">全部</option>
+                </select>
+                <button type="button" class="ctrl ctrl-sm" id="btn-chart-smooth" aria-pressed="true">平滑</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-chart-pause">暂停</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-chart-clear">清空</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-export-live">导出 CSV</button>
+              </div>
+            </div>
+
+            <div class="canvas-stage">
+              <canvas id="live-chart"></canvas>
+              <div class="chart-tooltip" id="live-tooltip" hidden></div>
+            </div>
+
+            <div class="cursor-bar">
+              <span class="cb-item" id="cb-live-t">t = --</span>
+              <span class="cb-item cb-u" id="cb-live-u">U = --</span>
+              <span class="cb-item cb-i" id="cb-live-i">I = --</span>
+              <span class="cb-item cb-p" id="cb-live-p">P = --</span>
+              <span class="cb-item cb-t" id="cb-live-tval">T = --</span>
+              <span class="cb-item push-right" id="cb-live-count">N = 0</span>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 2: LOGS -->
+        <section id="view-logs" role="tabpanel" aria-labelledby="tab-logs" class="panel panel-logs" hidden>
+          <article class="surface logs-ctrl-card">
+            <div class="card-head">
+              <div>
+                <h2 class="card-title">历史记录</h2>
+                <p class="card-sub">0.1 s 采样 · 上限 60,928 条</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="ctrl" id="btn-log-info" disabled>刷新索引</button>
+                <button type="button" class="ctrl ctrl-danger-outline" id="btn-log-clear" disabled>清空记录</button>
+              </div>
+            </div>
+            <div class="kpi-row">
+              <div class="kpi-cell"><span>最早</span><strong id="log-oldest">--</strong></div>
+              <div class="kpi-cell"><span>最新</span><strong id="log-newest">--</strong></div>
+              <div class="kpi-cell"><span>已存</span><strong id="log-count">--</strong></div>
+              <div class="kpi-cell"><span>占用</span><strong id="log-usage">--</strong></div>
+            </div>
+            <div class="logs-bar">
+              <label class="inline-field"><span>起始</span><input type="number" id="log-start" class="ctrl ctrl-num" min="0" value="0" /></label>
+              <label class="inline-field"><span>数量</span><input type="number" id="log-limit" class="ctrl ctrl-num" min="1" max="60928" value="300" /></label>
+              <button type="button" class="ctrl ctrl-primary" id="btn-log-download" disabled>读取</button>
+              <div class="btn-row push-right">
+                <button type="button" class="ctrl" id="btn-log-export-csv" disabled>导出 CSV</button>
+                <button type="button" class="ctrl" id="btn-log-export-json" disabled>导出 JSON</button>
+              </div>
+            </div>
+            <div class="prog-row" id="log-progress-wrap" hidden>
+              <progress id="log-progress-bar" class="bar-progress" max="100" value="0"></progress>
+              <span class="prog-text" id="log-progress-text" role="status" aria-live="polite">0%</span>
+            </div>
+          </article>
+
+          <article class="surface logs-chart-card">
+            <div class="pane-head">
+              <span class="card-title">历史波形</span>
+              <span class="pane-meta" id="hist-loaded-label">未加载 · 滚轮缩放 / 拖拽平移</span>
+            </div>
+            <div class="canvas-stage">
+              <canvas id="hist-chart"></canvas>
+              <div class="chart-tooltip" id="hist-tooltip" hidden></div>
+            </div>
+          </article>
+
+          <article class="surface logs-table-card">
+            <div class="pane-head">
+              <span class="card-title" id="log-table-title">采样数据</span>
+              <input type="search" id="log-search" class="ctrl ctrl-sm ctrl-search" placeholder="筛选序号 / 电压 / 电流" aria-label="筛选采样记录" />
+            </div>
+            <div tabindex="0" role="region" aria-labelledby="log-table-title" class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th scope="col">序号</th>
+                    <th scope="col" class="num">时间 (s)</th>
+                    <th scope="col" class="num">电压 (V)</th>
+                    <th scope="col" class="num">电流 (A)</th>
+                    <th scope="col" class="num">功率 (W)</th>
+                    <th scope="col" class="num">温度 (°C)</th>
+                  </tr>
+                </thead>
+                <tbody id="log-table-body">
+                  <tr><td colspan="6" class="empty-cell">连接设备后点击「读取」</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 3: CONFIG -->
+        <section id="view-config" role="tabpanel" aria-labelledby="tab-config" class="panel panel-scroll" hidden>
+          <div class="view-head">
+            <h2 class="view-title">参数配置</h2>
+            <div class="btn-row">
+              <span class="inline-status" id="cfg-status-msg" role="status" aria-live="polite" hidden></span>
+              <span class="tag-mono" id="cfg-seq-badge">SEQ --</span>
+              <span class="dirty-pill" id="cfg-dirty-flag" hidden>未保存</span>
+              <button type="button" class="ctrl" id="btn-cfg-read" disabled>读取</button>
+              <button type="button" class="ctrl" id="btn-cfg-defaults">默认</button>
+              <button type="button" class="ctrl ctrl-primary" id="btn-cfg-save" disabled>保存</button>
+            </div>
+          </div>
+
+          <form id="cfg-form" class="cfg-grid">
+            <fieldset class="surface cfg-group">
+              <legend>采样与校准</legend>
+              <label class="form-row">
+                <span class="form-label">分流电阻<small>默认 500 µΩ</small></span>
+                <span class="input-unit"><input type="number" id="cfg-shunt" class="ctrl ctrl-num-wide" min="1" step="1" value="500" /><em>µΩ</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电压增益<small>1000000 为无修正</small></span>
+                <span class="input-unit"><input type="number" id="cfg-vg" class="ctrl ctrl-num-wide" min="500000" max="1500000" value="1000000" /><em>ppm</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电压偏置</span>
+                <span class="input-unit"><input type="number" id="cfg-vo" class="ctrl ctrl-num-wide" step="1" value="0" /><em>mV</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电流增益<small>1000000 为无修正</small></span>
+                <span class="input-unit"><input type="number" id="cfg-ig" class="ctrl ctrl-num-wide" min="500000" max="1500000" value="1000000" /><em>ppm</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电流偏置</span>
+                <span class="input-unit"><input type="number" id="cfg-io" class="ctrl ctrl-num-wide" step="1" value="0" /><em>mA</em></span>
+              </label>
+            </fieldset>
+
+            <fieldset class="surface cfg-group">
+              <legend>保护与电量区间</legend>
+              <label class="form-row">
+                <span class="form-label">过压阈值</span>
+                <span class="input-unit"><input type="number" id="cfg-ovp" class="ctrl ctrl-num-wide" min="0" max="40" step="0.1" value="34.0" /><em>V</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">过流阈值</span>
+                <span class="input-unit"><input type="number" id="cfg-ocp" class="ctrl ctrl-num-wide" min="0" max="100" step="0.1" value="30.0" /><em>A</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">过温阈值</span>
+                <span class="input-unit"><input type="number" id="cfg-otp" class="ctrl ctrl-num-wide" min="0" max="125" step="0.5" value="60.0" /><em>°C</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电量下限</span>
+                <span class="input-unit"><input type="number" id="cfg-vpmin" class="ctrl ctrl-num-wide" min="0" max="40" step="0.1" value="10.0" /><em>V</em></span>
+              </label>
+              <label class="form-row">
+                <span class="form-label">电量上限</span>
+                <span class="input-unit"><input type="number" id="cfg-vpmax" class="ctrl ctrl-num-wide" min="0" max="40" step="0.1" value="29.2" /><em>V</em></span>
+              </label>
+            </fieldset>
+
+            <fieldset class="surface cfg-group">
+              <legend>显示</legend>
+              <label class="form-row">
+                <span class="form-label">背光 <strong id="cfg-bl-val" class="mono">100%</strong></span>
+                <input type="range" id="cfg-bl" min="5" max="100" step="5" value="100" class="range-ctrl" />
+              </label>
+              <label class="switch-row">
+                <span><strong>屏幕旋转 180°</strong></span>
+                <input type="checkbox" class="switch" id="cfg-rot" />
+              </label>
+              <label class="switch-row">
+                <span><strong>颜色反显</strong></span>
+                <input type="checkbox" class="switch" id="cfg-inv" checked />
+              </label>
+              <label class="switch-row">
+                <span><strong>BGR 色彩顺序</strong></span>
+                <input type="checkbox" class="switch" id="cfg-bgr" />
+              </label>
+              <label class="switch-row">
+                <span><strong>禁用开机动画</strong></span>
+                <input type="checkbox" class="switch" id="cfg-boot-anim-disable" />
+              </label>
+            </fieldset>
+          </form>
+        </section>
+
+        <!-- VIEW 4: OTA & UPDATES -->
+        <section id="view-ota" role="tabpanel" aria-labelledby="tab-ota" class="panel panel-ota" hidden>
+          <div class="view-head">
+            <h2 class="view-title">固件与更新</h2>
+            <div class="seg-tabs" role="tablist" aria-label="更新类别">
+              <span class="seg-indicator" id="seg-indicator" aria-hidden="true"></span>
+              <button type="button" class="seg-tab" role="tab" id="subtab-ota-fw" aria-selected="true" data-ota-pane="fw">
+                <span>设备固件</span>
+                <span class="seg-dot" id="subtab-fw-dot" hidden></span>
+              </button>
+              <button type="button" class="seg-tab" role="tab" id="subtab-ota-app" aria-selected="false" data-ota-pane="app" tabindex="-1">
+                <span>上位机更新</span>
+                <span class="seg-dot" id="subtab-app-dot" hidden></span>
+              </button>
+            </div>
+          </div>
+
+          <div id="ota-pane-fw" class="ota-subpane" role="tabpanel" aria-labelledby="subtab-ota-fw">
+            <article class="surface banner-card" id="fw-update-banner" data-state="idle">
+              <div class="banner-main">
+                <div class="banner-title-row">
+                  <strong>在线检测</strong>
+                  <span class="status-badge" id="fwu-badge" data-tone="neutral">未检测</span>
+                </div>
+                <div class="banner-desc" id="fwu-desc" role="status" aria-live="polite">点击检测新固件</div>
+                <progress id="fwu-progress" class="bar-progress" max="100" value="0" hidden></progress>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="ctrl ctrl-sm" id="btn-fw-notes" hidden>日志</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-fw-check">检查更新</button>
+                <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-fw-download" hidden>下载并载入</button>
+              </div>
+            </article>
+
+            <article class="surface ota-card">
+              <div class="ota-drop" id="ota-dropzone" data-has-file="false">
+                <div class="ota-drop-icon" aria-hidden="true">
+                  <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13V3.5m0 0L6.5 7M10 3.5 13.5 7"/>
+                    <path d="M3.5 13.5v1.8A1.7 1.7 0 0 0 5.2 17h9.6a1.7 1.7 0 0 0 1.7-1.7v-1.8"/>
+                  </svg>
+                </div>
+                <div class="ota-file-summary">
+                  <div class="banner-title-row">
+                    <strong id="ota-file-name">选择或拖入 .bin 固件</strong>
+                    <span class="status-badge" id="ota-file-badge" hidden></span>
+                  </div>
+                  <div class="ota-file-path" id="ota-path-display">最大 60 KB</div>
+                </div>
+                <button type="button" class="ctrl" id="btn-ota-pick">浏览...</button>
+              </div>
+
+              <div class="kpi-row">
+                <div class="kpi-cell"><span>大小</span><strong id="ota-size">--</strong></div>
+                <div class="kpi-cell"><span>CRC32</span><strong id="ota-crc">--</strong></div>
+                <div class="kpi-cell"><span>分片</span><strong id="ota-chunks">--</strong></div>
+                <label class="kpi-cell"><span>目标版本</span><input type="text" id="ota-version" class="ctrl ctrl-sm mono" placeholder="v1.2.0" /></label>
+              </div>
+
+              <ol class="ota-steps" aria-label="升级步骤">
+                <li class="ota-step" data-step="begin"><span class="step-dot">1</span><span>准备</span></li>
+                <li class="ota-step" data-step="data"><span class="step-dot">2</span><span>传输</span></li>
+                <li class="ota-step" data-step="commit"><span class="step-dot">3</span><span>提交</span></li>
+                <li class="ota-step" data-step="done"><span class="step-dot">4</span><span>完成</span></li>
+              </ol>
+
+              <div class="ota-run-panel" id="ota-progress-wrap" data-state="idle">
+                <div class="ota-run-top">
+                  <span class="ota-hint-row"><span class="state-led" id="ota-state-led"></span><span id="ota-hint">请选择固件文件</span></span>
+                  <div class="btn-row">
+                    <span class="pane-meta mono" id="ota-progress-text">0%</span>
+                    <button type="button" class="ctrl ctrl-primary" id="btn-ota-start" disabled>开始升级</button>
+                  </div>
+                </div>
+                <progress id="ota-progress-bar" class="bar-progress" max="100" value="0"></progress>
+              </div>
+            </article>
+
+            <article class="surface ota-log-card">
+              <div class="pane-head">
+                <span class="card-title">升级日志</span>
+                <button type="button" class="ctrl ctrl-sm" id="btn-ota-log-clear">清空</button>
+              </div>
+              <div class="log-view" id="ota-log" role="log" aria-live="off">
+                <div class="log-empty">暂无日志</div>
+              </div>
+            </article>
+          </div>
+
+          <div id="ota-pane-app" class="ota-subpane" role="tabpanel" aria-labelledby="subtab-ota-app" hidden>
+            <article class="surface banner-card" id="app-update-card" data-state="idle">
+              <div class="banner-main">
+                <div class="banner-title-row">
+                  <strong>上位机更新</strong>
+                  <span class="status-badge" id="au-badge" data-tone="neutral">未检查</span>
+                  <span class="tag-mono" id="au-mode-tag">--</span>
+                </div>
+                <div class="banner-desc" id="au-status" role="status" aria-live="polite">界面热更新仅几十 KB，无需安装包</div>
+                <progress id="au-progress" class="bar-progress" max="100" value="0" hidden></progress>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="ctrl ctrl-sm" id="btn-app-notes" hidden>发布页</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-app-rollback" hidden>回退界面</button>
+                <button type="button" class="ctrl ctrl-sm" id="btn-app-check">检查更新</button>
+                <button type="button" class="ctrl ctrl-sm ctrl-primary" id="btn-app-action" hidden>立即更新</button>
+              </div>
+            </article>
+
+            <article class="surface settings-card">
+              <div class="card-head">
+                <h3 class="card-title">更新设置</h3>
+                <span class="inline-status" id="upd-settings-msg" role="status" aria-live="polite" hidden></span>
+              </div>
+              <form id="form-update-settings" class="upd-form">
+                <label class="switch-row">
+                  <span><strong>自动检查更新</strong></span>
+                  <input type="checkbox" class="switch" id="upd-auto-check" checked />
+                </label>
+                <label class="upd-field">
+                  <span class="form-label">更新源 Base URL<small>留空默认 GitHub Releases</small></span>
+                  <input type="url" id="upd-base-url" class="ctrl mono" placeholder="https://mirror.example.com/.../releases/latest/download" />
+                </label>
+                <div class="btn-row push-right">
+                  <button type="button" class="ctrl ctrl-sm" id="btn-upd-reset">默认源</button>
+                  <button type="submit" class="ctrl ctrl-sm ctrl-primary">保存</button>
+                </div>
+              </form>
+            </article>
+
+            <article class="surface settings-card">
+              <h3 class="card-title">版本信息</h3>
+              <div class="kpi-row">
+                <div class="kpi-cell"><span>壳版本</span><strong id="ov-shell-ver">--</strong></div>
+                <div class="kpi-cell"><span>界面版本</span><strong id="ov-ui-ver">--</strong></div>
+                <div class="kpi-cell"><span>界面来源</span><strong id="ov-ui-src">--</strong></div>
+                <div class="kpi-cell"><span>设备固件</span><strong id="ov-fw-ver">--</strong></div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 5: CONSOLE -->
+        <section id="view-console" role="tabpanel" aria-labelledby="tab-console" class="panel panel-console" hidden>
+          <article class="surface console-card">
+            <div class="card-head">
+              <h2 class="card-title">协议调试</h2>
+              <div class="btn-row">
+                <label class="check-inline"><input type="checkbox" id="chk-hide-stream" checked />隐藏实时流</label>
+                <button type="button" class="ctrl ctrl-sm" id="btn-console-clear">清空</button>
+              </div>
+            </div>
+            <div class="cmd-bar">
+              <select id="manual-cmd" class="ctrl ctrl-sm mono" aria-label="指令码">
+                <option value="0x01">0x01 GET_INFO</option>
+                <option value="0x02">0x02 GET_LIVE</option>
+                <option value="0x10">0x10 LOG_INFO</option>
+                <option value="0x20">0x20 CFG_GET</option>
+                <option value="0x22">0x22 ENERGY_RESET</option>
+              </select>
+              <input type="text" id="manual-hex" class="ctrl ctrl-sm mono cmd-hex" placeholder="可选 Hex 负载" aria-label="Hex 负载" />
+              <button type="button" class="ctrl ctrl-primary ctrl-sm" id="btn-manual-send" disabled>发送</button>
+            </div>
+            <pre class="log-view console-stream" id="console-log">就绪。</pre>
+          </article>
+
+          <article class="surface keyref-card">
+            <details open>
+              <summary>实体按键说明</summary>
+              <div class="table-wrap keyref-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">页面</th>
+                      <th scope="col">K1 短按</th>
+                      <th scope="col">K1 长按</th>
+                      <th scope="col">K2 短按</th>
+                      <th scope="col">K2 长按</th>
+                      <th scope="col">K1+K2</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td><kbd>MAIN</kbd></td><td>切到 STATS</td><td>冻结 / 恢复</td><td>切换底栏</td><td>清零统计</td><td>旋转 180°</td></tr>
+                    <tr><td><kbd>STATS</kbd></td><td>切到 WAVE</td><td>冻结 / 恢复</td><td>冻结 / 恢复</td><td>清零统计</td><td>旋转 180°</td></tr>
+                    <tr><td><kbd>WAVE</kbd></td><td>切到 SET</td><td>冻结 / 恢复</td><td>切换通道</td><td>切换时基</td><td>旋转 180°</td></tr>
+                    <tr><td><kbd>SET</kbd></td><td>光标下移</td><td>保存返回</td><td>调节选项</td><td>保存配置</td><td>旋转 180°</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="dialog-clear-flash" class="modal-dialog" closedby="any" aria-labelledby="dlg-clear-title">
+    <h1 id="dlg-clear-title" class="dlg-title">清空历史记录</h1>
+    <p class="dlg-desc">约需 10~30 秒，清空后无法恢复，是否继续？</p>
+    <form method="dialog" class="dlg-actions">
+      <button type="submit" value="cancel" class="ctrl" autofocus>取消</button>
+      <button type="submit" value="confirm" class="ctrl ctrl-danger">确认清空</button>
+    </form>
+  </dialog>
+
+  <div class="toast-stack" id="toast-container" role="region" aria-label="通知" aria-live="polite"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
