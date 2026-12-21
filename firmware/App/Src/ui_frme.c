@@ -1979,13 +1979,17 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
                  st->cfg_dirty ? "*UNSAVED" : "SAVED",
                  st->cfg_dirty ? COLOR_AMBER : COLOR_GREEN, COLOR_BLACK);
 
-  char hdr[24];
+  char hdr[28];
+  unsigned int ver_maj = (unsigned int)((FW_VERSION_U32 >> 16U) & 0xFFU);
+  unsigned int ver_min = (unsigned int)((FW_VERSION_U32 >> 8U) & 0xFFU);
+  unsigned int ver_pat = (unsigned int)(FW_VERSION_U32 & 0xFFU);
   if (!st->flash_ok) {
-    (void)snprintf(hdr, sizeof(hdr), "v1.1  NOFL%s", usb_connected ? " USB" : "");
+    (void)snprintf(hdr, sizeof(hdr), "v%u.%u.%u NOFL%s",
+                   ver_maj, ver_min, ver_pat, usb_connected ? " USB" : "");
   } else if (usb_connected) {
-    (void)snprintf(hdr, sizeof(hdr), "v1.1  USB");
+    (void)snprintf(hdr, sizeof(hdr), "v%u.%u.%u USB", ver_maj, ver_min, ver_pat);
   } else {
-    (void)snprintf(hdr, sizeof(hdr), "v1.1");
+    (void)snprintf(hdr, sizeof(hdr), "v%u.%u.%u", ver_maj, ver_min, ver_pat);
   }
   draw_med_right(174U, 7U, 138U, hdr, st->flash_ok ? COLOR_DIM_GRAY : COLOR_RED, COLOR_BLACK);
 
