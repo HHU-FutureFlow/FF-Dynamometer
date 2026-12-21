@@ -211,6 +211,18 @@ fn draw_field(
     push_hit(app, r, Action::FocusField(fid), key);
 }
 
+fn titlebar_pill_layout(w: f32) -> (Rect, Rect) {
+    let gap = 8.0;
+    let chip_w = 90.0;
+    let pill_w = 408.0_f32.min((w - 340.0 - gap - chip_w).max(260.0));
+    let group_w = pill_w + gap + chip_w;
+    let max_x = (w - 144.0 - group_w).max(188.0);
+    let group_x = ((w - group_w) * 0.5).clamp(188.0, max_x);
+    let pill = Rect::new(group_x, 6.0, pill_w, 32.0);
+    let chip = Rect::new(pill.x + pill.w + gap, 6.0, chip_w, 32.0);
+    (pill, chip)
+}
+
 fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     g.fill_rect(Rect::new(0.0, 0.0, w, TITLE_H), t.bg_chrome);
     g.draw_line(0.0, TITLE_H - 0.5, w, TITLE_H - 0.5, t.border, 1.0);
@@ -230,9 +242,8 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     g.draw_icon(Icon::Bolt, glyph.x + 12.0, glyph.y + 12.0, 14.0, Rgba::hex(0xFFFFFF, 1.0), 1.8);
     g.text("FF-PowerMeter", Rect::new(46.0, 0.0, 160.0, TITLE_H), 12.5, 3, false, 0, t.text);
 
-    // Prominent floating center connection pill
-    let pill_w = 408.0_f32.min((w - 456.0).max(260.0));
-    let pill = Rect::new((w - pill_w) * 0.5, 6.0, pill_w, 32.0);
+    // Prominent floating center connection pill + unified adjacent status chip
+    let (pill, chip_r) = titlebar_pill_layout(w);
     if !app.connected {
         g.fill_round(pill.inset(-2.0), 18.0, t.accent.with_a(0.11));
     }
@@ -316,18 +327,40 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     );
     push_hit(app, conn_r, Action::ToggleConnect, 102);
 
-    // Right status chip (clickable to reopen connect modal)
-    let chip_r = Rect::new(w - 222.0, 11.0, 78.0, 22.0);
+    // Unified status capsule right beside the connection pill (clickable to reopen connect modal)
     let chip_hov = app.hover_key == 103;
-    g.fill_round(chip_r, 11.0, if app.connected { t.ok_bg } else if chip_hov { t.accent_soft } else { t.bg_surface_2 });
-    g.stroke_round(chip_r.inset(0.5), 11.0, if app.connected { t.ok.with_a(0.35) } else if chip_hov { t.accent.with_a(0.45) } else { t.border }, 1.0);
-    g.fill_circle(chip_r.x + 12.0, chip_r.y + 11.0, 3.0, if app.connected { t.ok } else { t.text_dim });
+    if app.connected {
+        g.fill_round(chip_r.inset(-2.0), 18.0, t.ok.with_a(0.09));
+    } else if chip_hov {
+        g.fill_round(chip_r.inset(-2.0), 18.0, t.accent.with_a(0.11));
+    }
+    g.fill_round(chip_r, 16.0, if chip_hov && !app.connected { t.bg_hover } else { t.bg_surface });
+    g.stroke_round(
+        chip_r.inset(0.5),
+        16.0,
+        if app.connected {
+            t.ok.with_a(0.45)
+        } else if chip_hov {
+            t.accent.with_a(0.55)
+        } else {
+            t.border_strong
+        },
+        1.25,
+    );
+    if app.connected {
+        let pulse = app.pulse_phase.sin() * 0.5 + 0.5;
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 4.8 + pulse * 2.4, t.ok.with_a(0.18 + pulse * 0.12));
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 3.4, t.ok);
+    } else {
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 4.8, if chip_hov { t.accent_soft } else { t.bg_surface_2 });
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 3.2, if chip_hov { t.accent } else { t.text_dim });
+    }
     g.text(
         if app.connected { &app.port_label } else { "离线" },
-        Rect::new(chip_r.x + 18.0, chip_r.y, chip_r.w - 22.0, chip_r.h),
-        10.5,
+        Rect::new(chip_r.x + 24.0, chip_r.y, chip_r.w - 34.0, chip_r.h),
+        11.5,
         2,
-        true,
+        app.connected,
         1,
         if app.connected { t.ok } else if chip_hov { t.accent } else { t.text_muted },
     );
@@ -1376,9 +1409,11 @@ fn draw_console(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 
 fn draw_port_popover(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     let alpha = app.port_menu_spring.value.clamp(0.0, 1.0);
-    let pw = 320.0;
+    let (pill, _) = titlebar_pill_layout(w);
+    let pw = 340.0_f32.min(pill.w.max(260.0));
+    let px = (pill.x + (pill.w - pw) * 0.5).clamp(12.0, (w - pw - 12.0).max(12.0));
     let ph = (app.ports.len().max(1) as f32 * 34.0 + 12.0).min(240.0);
-    let r = Rect::new((w - pw) * 0.5, TITLE_H + 4.0 - (1.0 - alpha) * 8.0, pw, ph);
+    let r = Rect::new(px, TITLE_H + 4.0 - (1.0 - alpha) * 8.0, pw, ph);
     g.fill_round(Rect::new(r.x, r.y + 6.0, r.w, r.h), 10.0, t.shadow.with_a(0.35 * alpha));
     g.fill_round(r, 10.0, t.bg_surface.with_a(t.bg_surface.3 * alpha));
     g.stroke_round(r.inset(0.5), 10.0, t.border_strong.with_a(t.border_strong.3 * alpha), 1.0);
