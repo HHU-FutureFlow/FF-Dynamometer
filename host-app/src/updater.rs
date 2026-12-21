@@ -216,160 +216,6 @@ pub fn resolve_asset_url(
     http::validate_safe_url(default_url, false)
 }
 
-fn strip_html_block(input: &str, tag: &str) -> String {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let lower = input.to_ascii_lowercase();
-    let mut out = String::with_capacity(input.len());
-    let mut pos = 0;
-    while pos < input.len() {
-        let Some(rel) = lower[pos..].find(&open) else {
-            out.push_str(&input[pos..]);
-            break;
-        };
-        let start = pos + rel;
-        let after = start + open.len();
-        let valid_boundary = lower.as_bytes().get(after).is_some_and(|b| {
-            matches!(b, b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'/')
-        });
-        if !valid_boundary {
-            out.push_str(&input[pos..after]);
-            pos = after;
-            continue;
-        }
-        out.push_str(&input[pos..start]);
-        if let Some(end_rel) = lower[after..].find(&close) {
-            pos = after + end_rel + close.len();
-        } else {
-            break;
-        }
-    }
-    out
-}
-
-fn decode_html_entities(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let bytes = input.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'&' {
-            if let Some(semi_rel) = input[i..].find(';') {
-                if semi_rel <= 12 {
-                    let ent = &input[i + 1..i + semi_rel];
-                    let decoded = match ent {
-                        "amp" => Some("&".to_string()),
-                        "lt" => Some("<".to_string()),
-                        "gt" => Some(">".to_string()),
-                        "quot" => Some("\"".to_string()),
-                        "apos" | "#39" | "#x27" | "#X27" => Some("'".to_string()),
-                        "nbsp" => Some(" ".to_string()),
-                        "ndash" => Some("–".to_string()),
-                        "mdash" => Some("—".to_string()),
-                        "hellip" => Some("…".to_string()),
-                        s if s.starts_with("#x") || s.starts_with("#X") => {
-                            u32::from_str_radix(&s[2..], 16)
-                                .ok()
-                                .and_then(char::from_u32)
-                                .map(|c| c.to_string())
-                        }
-                        s if s.starts_with('#') => s[1..]
-                            .parse::<u32>()
-                            .ok()
-                            .and_then(char::from_u32)
-                            .map(|c| c.to_string()),
-                        _ => None,
-                    };
-                    if let Some(ch) = decoded {
-                        out.push_str(&ch);
-                        i += semi_rel + 1;
-                        continue;
-                    }
-                }
-            }
-        }
-        let ch = input[i..].chars().next().unwrap();
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    out
-}
-
-/// Convert HTML or raw release notes text into clean, readable plain text.
-pub fn format_release_notes(raw: &str) -> String {
-    let trimmed = raw.strip_prefix('\u{feff}').unwrap_or(raw).trim();
-    if trimmed.is_empty() {
-        return String::new();
-    }
-    let normalized = trimmed.replace("\r\n", "\n").replace('\r', "\n");
-    let no_scripts = strip_html_block(&normalized, "script");
-    let no_styles = strip_html_block(&no_scripts, "style");
-
-    let mut plain = String::with_capacity(no_styles.len());
-    let chars: Vec<(usize, char)> = no_styles.char_indices().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let (byte_idx, ch) = chars[i];
-        if ch == '<' {
-            let next_ok = chars
-                .get(i + 1)
-                .is_some_and(|(_, c)| c.is_ascii_alphabetic() || *c == '/' || *c == '!' || *c == '?');
-            if next_ok {
-                if let Some(end_off) = no_styles[byte_idx..].find('>') {
-                    let tag_raw = &no_styles[byte_idx + 1..byte_idx + end_off];
-                    let tag_clean = tag_raw.trim().trim_end_matches('/').trim();
-                    let is_close = tag_clean.starts_with('/');
-                    let name = tag_clean
-                        .trim_start_matches('/')
-                        .split(|c: char| c.is_ascii_whitespace() || c == '/')
-                        .next()
-                        .unwrap_or("")
-                        .to_ascii_lowercase();
-                    match name.as_str() {
-                        "br" => plain.push('\n'),
-                        "li" if !is_close => plain.push_str("\n• "),
-                        "p" | "div" | "tr" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-                        | "ul" | "ol" | "pre" | "blockquote" | "hr" => plain.push('\n'),
-                        "li" if is_close => plain.push('\n'),
-                        _ => {}
-                    }
-                    let target_byte = byte_idx + end_off + 1;
-                    while i < chars.len() && chars[i].0 < target_byte {
-                        i += 1;
-                    }
-                    continue;
-                }
-            }
-        }
-        plain.push(ch);
-        i += 1;
-    }
-
-    let decoded = decode_html_entities(&plain);
-    let mut lines: Vec<String> = Vec::new();
-    let mut blank_run = 0usize;
-    for line in decoded.lines() {
-        let t = line.trim();
-        if t.is_empty() {
-            blank_run += 1;
-            if blank_run == 1 && !lines.is_empty() {
-                lines.push(String::new());
-            }
-            continue;
-        }
-        blank_run = 0;
-        let cleaned = if t == "•" {
-            continue;
-        } else {
-            t.to_string()
-        };
-        lines.push(cleaned);
-    }
-    while lines.last().is_some_and(|l| l.is_empty()) {
-        lines.pop();
-    }
-    lines.join("\n")
-}
-
 pub fn check_host_update(update_base_url: &str) -> Result<HostUpdateCheckResult, String> {
     let base = get_download_base_url(update_base_url)?;
     let url = format!("{base}/host-manifest.json");
@@ -383,7 +229,7 @@ pub fn check_host_update(update_base_url: &str) -> Result<HostUpdateCheckResult,
         return Err(format!("不支持的清单版本: {}", manifest.schema_version));
     }
     http::validate_safe_url(&manifest.notes_url, false)?;
-    let release_notes = format_release_notes(&manifest.release_notes);
+    let release_notes = crate::richtext::strip_dangerous_html(&manifest.release_notes);
 
     if let Some(shell) = manifest.shell {
         if compare_semver(&shell.version, SHELL_VERSION).unwrap_or(0) > 0 {
@@ -505,27 +351,6 @@ mod tests {
         assert!(http::validate_safe_url("http://evil.com/x", false).is_err());
         assert!(http::validate_safe_url("javascript:alert(1)", false).is_err());
         assert!(http::validate_safe_url("", true).is_ok());
-    }
-
-    #[test]
-    fn format_release_notes_strips_html_and_entities() {
-        let html = "<h2>更新内容</h2><script>alert(1)</script><p>修复 &amp; 优化 &lt;OTA&gt;</p><ul><li>支持增量补丁</li><li>大小 &lt; 60 KB &nbsp;&#x27;OK&#x27;</li></ul>";
-        let got = format_release_notes(html);
-        assert!(!got.contains("<h2"));
-        assert!(!got.contains("<p>"));
-        assert!(!got.contains("<script"));
-        assert!(!got.contains("alert(1)"));
-        assert!(got.contains("更新内容"));
-        assert!(got.contains("修复 & 优化 <OTA>"));
-        assert!(got.contains("• 支持增量补丁"));
-        assert!(got.contains("• 大小 < 60 KB  'OK'"));
-    }
-
-    #[test]
-    fn format_release_notes_preserves_plain_text_and_angles() {
-        let raw = "### Fixed\n- 固件体积 <= 60 KB\n- 电压范围 0 < U < 34V\n";
-        let got = format_release_notes(raw);
-        assert_eq!(got, "### Fixed\n- 固件体积 <= 60 KB\n- 电压范围 0 < U < 34V");
     }
 
     #[test]

@@ -250,6 +250,12 @@ pub struct App {
     pub hits: Vec<Hit>,
     pub scope_rect: Rect,
     pub hist_rect: Rect,
+    pub fw_notes_rect: Rect,
+    pub fw_notes_scroll: f32,
+    pub fw_notes_content_h: f32,
+    pub host_notes_rect: Rect,
+    pub host_notes_scroll: f32,
+    pub host_notes_content_h: f32,
     pub bl_slider_rect: Rect,
     pub dragging_bl: bool,
 
@@ -381,6 +387,12 @@ impl App {
             hits: Vec::new(),
             scope_rect: Rect::default(),
             hist_rect: Rect::default(),
+            fw_notes_rect: Rect::default(),
+            fw_notes_scroll: 0.0,
+            fw_notes_content_h: 0.0,
+            host_notes_rect: Rect::default(),
+            host_notes_scroll: 0.0,
+            host_notes_content_h: 0.0,
             bl_slider_rect: Rect::default(),
             dragging_bl: false,
             tgl_rot: Spring::new(0.0, 340.0, 26.0),
@@ -784,6 +796,7 @@ impl App {
                         self.update_popup_open = true;
                         self.update_popup_spring.target = 1.0;
                     }
+                    self.fw_notes_scroll = 0.0;
                     self.fw_check = Some(res);
                 }
                 BgEvent::FwCheck(Err(e), silent) => {
@@ -833,6 +846,7 @@ impl App {
                         self.update_popup_open = true;
                         self.update_popup_spring.target = 1.0;
                     }
+                    self.host_notes_scroll = 0.0;
                     self.host_check = Some(res);
                 }
                 BgEvent::AppCheck(Err(e), silent) => {

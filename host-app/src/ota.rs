@@ -151,7 +151,7 @@ pub fn check_firmware_update(
     }
     let mut raw: FirmwareManifest =
         serde_json::from_str(&text).map_err(|e| format!("固件清单解析失败: {e}"))?;
-    raw.changelog = crate::updater::format_release_notes(&raw.changelog);
+    raw.changelog = crate::richtext::strip_dangerous_html(&raw.changelog);
     if raw.schema_version != 1 {
         return Err(format!("不支持的清单版本: {}", raw.schema_version));
     }

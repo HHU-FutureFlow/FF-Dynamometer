@@ -20,11 +20,13 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
-    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
-    DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
-    DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-    DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
+    DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC, DWRITE_FONT_STYLE_NORMAL,
+    DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_MEDIUM, DWRITE_FONT_WEIGHT_NORMAL,
+    DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_MEASURING_MODE_NATURAL,
+    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
+    DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+    DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_TEXT_RANGE,
+    DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::{
@@ -895,6 +897,142 @@ impl Gfx {
         c: Rgba,
     ) {
         self.text_inner(s, r, size, weight, mono, align, valign, true, c);
+    }
+
+    pub fn measure_mono_wrap_height(&mut self, s: &str, max_w: f32, size: f32) -> f32 {
+        let key = FontKey {
+            kind: 1,
+            size_q: (size * 2.0).round() as u16,
+            weight: 0,
+            align: 0,
+            valign: 1,
+            wrap: true,
+        };
+        let Some(fmt) = self.get_format(key).cloned() else {
+            return size * 1.4;
+        };
+        let wide: Vec<u16> = s.encode_utf16().collect();
+        let Ok(layout) = (unsafe { self.dwrite.CreateTextLayout(&wide, &fmt, max_w.max(10.0), 4096.0) }) else {
+            return size * 1.4;
+        };
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        if unsafe { layout.GetMetrics(&mut metrics).is_ok() } {
+            metrics.height.max(size * 1.3)
+        } else {
+            size * 1.4
+        }
+    }
+
+    /// Draws styled inline spans using DirectWrite IDWriteTextLayout with real wrapping,
+    /// per-span bold/italic/monospace/underline/accent color, returning the measured height.
+    pub fn draw_rich_spans(
+        &mut self,
+        spans: &[crate::richtext::TextSpan],
+        x: f32,
+        y: f32,
+        max_w: f32,
+        size: f32,
+        is_heading: bool,
+        t: &Theme,
+        base_color: Rgba,
+    ) -> f32 {
+        use crate::richtext::SpanStyle;
+
+        let mut full = String::new();
+        let mut ranges: Vec<(DWRITE_TEXT_RANGE, SpanStyle)> = Vec::with_capacity(spans.len());
+        let mut utf16_pos = 0u32;
+        for sp in spans {
+            let len = sp.text.encode_utf16().count() as u32;
+            if len == 0 {
+                continue;
+            }
+            full.push_str(&sp.text);
+            ranges.push((
+                DWRITE_TEXT_RANGE {
+                    startPosition: utf16_pos,
+                    length: len,
+                },
+                sp.style,
+            ));
+            utf16_pos += len;
+        }
+        if full.is_empty() {
+            return 0.0;
+        }
+
+        let base_weight = if is_heading { 3 } else { 0 };
+        let key = FontKey {
+            kind: 0,
+            size_q: (size * 2.0).round() as u16,
+            weight: base_weight,
+            align: 0,
+            valign: 1,
+            wrap: true,
+        };
+        let Some(fmt) = self.get_format(key).cloned() else {
+            return size * 1.4;
+        };
+        let Some(rt) = self.rt.clone() else {
+            return size * 1.4;
+        };
+        let wide: Vec<u16> = full.encode_utf16().collect();
+        let Ok(layout) = (unsafe { self.dwrite.CreateTextLayout(&wide, &fmt, max_w.max(10.0), 4096.0) }) else {
+            return size * 1.4;
+        };
+
+        let base_brush = unsafe { rt.CreateSolidColorBrush(&base_color.to_d2d(), None) }.ok();
+        let bold_brush = unsafe { rt.CreateSolidColorBrush(&t.text.to_d2d(), None) }.ok();
+        let code_brush = unsafe { rt.CreateSolidColorBrush(&t.accent.lerp(t.text, 0.35).to_d2d(), None) }.ok();
+        let link_brush = unsafe { rt.CreateSolidColorBrush(&t.accent.to_d2d(), None) }.ok();
+
+        unsafe {
+            for (range, style) in &ranges {
+                match style {
+                    SpanStyle::Normal => {}
+                    SpanStyle::Bold => {
+                        let _ = layout.SetFontWeight(DWRITE_FONT_WEIGHT_BOLD, *range);
+                        if let Some(b) = &bold_brush {
+                            let unk: windows::core::IUnknown = b.cast().unwrap();
+                            let _ = layout.SetDrawingEffect(Some(&unk), *range);
+                        }
+                    }
+                    SpanStyle::Italic => {
+                        let _ = layout.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, *range);
+                    }
+                    SpanStyle::Code => {
+                        let _ = layout.SetFontFamilyName(w!("Cascadia Mono"), *range);
+                        let _ = layout.SetFontSize((size - 0.5).max(9.0), *range);
+                        let _ = layout.SetFontWeight(DWRITE_FONT_WEIGHT_MEDIUM, *range);
+                        if let Some(b) = &code_brush {
+                            let unk: windows::core::IUnknown = b.cast().unwrap();
+                            let _ = layout.SetDrawingEffect(Some(&unk), *range);
+                        }
+                    }
+                    SpanStyle::Link => {
+                        let _ = layout.SetUnderline(true, *range);
+                        if let Some(b) = &link_brush {
+                            let unk: windows::core::IUnknown = b.cast().unwrap();
+                            let _ = layout.SetDrawingEffect(Some(&unk), *range);
+                        }
+                    }
+                }
+            }
+            if let Some(b) = &base_brush {
+                rt.DrawTextLayout(
+                    Vector2 { X: x, Y: y },
+                    &layout,
+                    b,
+                    D2D1_DRAW_TEXT_OPTIONS_CLIP | D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
+                );
+            }
+        }
+
+        let mut metrics = DWRITE_TEXT_METRICS::default();
+        if unsafe { layout.GetMetrics(&mut metrics).is_ok() } {
+            metrics.height.max(size * 1.35)
+        } else {
+            size * 1.4
+        }
     }
 
     fn text_inner(

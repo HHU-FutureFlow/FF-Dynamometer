@@ -5,6 +5,7 @@ mod gfx;
 mod http;
 mod ota;
 mod protocol;
+mod richtext;
 mod serial;
 mod ui;
 mod updater;
@@ -288,6 +289,16 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                             h.app.log_scroll = (h.app.log_scroll - delta * 48.0).max(0.0);
                         }
                         request_paint(hwnd, h);
+                    } else if h.app.view == app::ViewId::Ota {
+                        if h.app.ota_pane == 0 && h.app.fw_notes_rect.contains(h.app.cursor_x, h.app.cursor_y) {
+                            let max_s = (h.app.fw_notes_content_h - h.app.fw_notes_rect.h).max(0.0);
+                            h.app.fw_notes_scroll = (h.app.fw_notes_scroll - delta * 36.0).clamp(0.0, max_s);
+                            request_paint(hwnd, h);
+                        } else if h.app.ota_pane == 1 && h.app.host_notes_rect.contains(h.app.cursor_x, h.app.cursor_y) {
+                            let max_s = (h.app.host_notes_content_h - h.app.host_notes_rect.h).max(0.0);
+                            h.app.host_notes_scroll = (h.app.host_notes_scroll - delta * 36.0).clamp(0.0, max_s);
+                            request_paint(hwnd, h);
+                        }
                     }
                 }
             });
