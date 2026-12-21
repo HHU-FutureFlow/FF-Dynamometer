@@ -9,8 +9,6 @@ contextBridge.exposeInMainWorld('ffApi', {
   getSerialSupport: () => ipcRenderer.invoke('serial:support'),
   connect: (portPath, baudRate) => ipcRenderer.invoke('serial:connect', { portPath, baudRate }),
   disconnect: () => ipcRenderer.invoke('serial:disconnect'),
-  setMockScenario: (scenario) => ipcRenderer.invoke('mock:scenario', scenario),
-  setMockPage: (page) => ipcRenderer.invoke('mock:page', page),
 
   // Device commands
   getInfo: () => ipcRenderer.invoke('cmd:getInfo'),

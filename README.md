@@ -18,7 +18,7 @@ FF-dynamometer/
 │   ├── tests/                 # 7 套主机端 C 单元测试 (GCC -Wall -Wextra -Werror)
 │   └── tools/                 # 字库生成 (gen_fonts.py) 与 <=64KB 固件打包 (pack_firmware.py)
 ├── host-app/                  # Electron 桌面端上位机 (FF-Dynamometer Studio)
-│   ├── electron/              # 主进程、preload、USB CDC 协议、串口管理、OTA、虚拟模拟器
+│   ├── electron/              # 主进程、preload、USB CDC 协议、串口管理与 OTA
 │   ├── renderer/              # 深色/浅色仪器级界面、HiDPI 多通道示波器、LCD 镜像组件
 │   └── tests/                 # Node.js 协议与 OTA 端到端单元测试
 ├── docs/                      # 设计规范与开发计划文档
@@ -74,7 +74,6 @@ cmake --build --preset Release
 ### 功能亮点
 
 - **实时监控**：大字号 `U/V`、`I/A`、`P/W` 指标卡、ST7789V 屏幕 1:1 实时镜像与按键状态同步、多通道 HiDPI Canvas 示波器（十字准星悬浮提示、通道开关、时间窗口、暂停、导出 CSV）
-- **内置高保真虚拟设备**：无需连接硬件即可体验完整协议通信、波形切换（常规/脉冲/回馈/告警）、600 条模拟 Flash 日志、配置读写与 OTA 升级流程
 - **历史记录**：读取板载 W25Q80 环形日志索引、分片批量下载、曲线回放、检索表格、导出 CSV/JSON、确认弹窗清空 Flash
 - **设备配置**：读写 64 字节双扇区 A/B CRC32 配置（分流电阻、增益/偏置校准、OVP/OCP/OTP 阈值、VP% 区间、背光/旋转/反显/BGR）
 - **OTA 固件升级**：拖放或选择 `.bin` 镜像、自动校验 60 KB 上限与 IEEE CRC32、分步进度与速率显示
@@ -86,6 +85,6 @@ cmake --build --preset Release
 ```powershell
 cd host-app
 npm install
-npm test      # 运行协议、模拟设备与 OTA 端到端单元测试
+npm test      # 运行协议编解码与 OTA 流程单元测试
 npm start     # 启动 Electron 桌面上位机
 ```

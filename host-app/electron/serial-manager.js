@@ -2,7 +2,6 @@
 
 const EventEmitter = require('events');
 const proto = require('./protocol');
-const { MockDevice } = require('./mock-device');
 
 let SerialPort = null;
 let serialportError = null;
@@ -15,10 +14,9 @@ try {
 class SerialManager extends EventEmitter {
   constructor() {
     super();
-    this.mode = null; // 'serial' | 'mock' | null
+    this.mode = null; // 'serial' | null
     this.port = null;
     this.portPath = null;
-    this.mock = null;
     this.parser = new proto.FrameParser((frame) => this._onFrame(frame));
     this.pending = []; // queue of { rcmd, resolve, reject, timer }
   }
@@ -28,17 +26,7 @@ class SerialManager extends EventEmitter {
   }
 
   async listPorts() {
-    const out = [
-      {
-        path: 'SIMULATOR',
-        manufacturer: 'FF-OpenHW Virtual',
-        friendlyName: '虚拟演示设备 (FF-Dynamometer Simulator)',
-        vendorId: '0483',
-        productId: '5740',
-        isLikelyDevice: true,
-        isSimulator: true,
-      },
-    ];
+    const out = [];
     if (!SerialPort) return out;
     try {
       const ports = await SerialPort.list();
@@ -54,7 +42,6 @@ class SerialManager extends EventEmitter {
           vendorId: p.vendorId || '',
           productId: p.productId || '',
           isLikelyDevice: likely,
-          isSimulator: false,
         });
       }
     } catch (err) {
@@ -66,18 +53,6 @@ class SerialManager extends EventEmitter {
   async connect(portPath, baudRate = 115200) {
     await this.disconnect();
     this.parser.reset();
-
-    if (portPath === 'SIMULATOR') {
-      this.mode = 'mock';
-      this.portPath = 'SIMULATOR';
-      this.mock = new MockDevice((frame) => {
-        this._emitRaw('RX', frame);
-        this.parser.feed(frame);
-      });
-      this.mock.start();
-      this.emit('status', { connected: true, mode: 'mock', portPath: 'SIMULATOR' });
-      return { connected: true, mode: 'mock', portPath: 'SIMULATOR' };
-    }
 
     if (!SerialPort) {
       throw new Error(`serialport 模块未安装: ${serialportError || '请先运行 npm install'}`);
@@ -116,10 +91,6 @@ class SerialManager extends EventEmitter {
 
   async disconnect() {
     this._cleanupPending(new Error('连接已关闭'));
-    if (this.mock) {
-      this.mock.stop();
-      this.mock = null;
-    }
     if (this.port) {
       const sp = this.port;
       this.port = null;
@@ -140,14 +111,6 @@ class SerialManager extends EventEmitter {
     return this.mode !== null;
   }
 
-  setMockScenario(scenario) {
-    if (this.mock) this.mock.setScenario(scenario);
-  }
-
-  setMockPage(page) {
-    if (this.mock) this.mock.setUiPage(page);
-  }
-
   _emitRaw(dir, buf) {
     const cmd = buf.length >= 3 ? buf[2] : null;
     this.emit('raw', {
@@ -161,10 +124,6 @@ class SerialManager extends EventEmitter {
 
   _writeRaw(frame) {
     this._emitRaw('TX', frame);
-    if (this.mode === 'mock' && this.mock) {
-      setImmediate(() => this.mock && this.mock.writeFromHost(frame));
-      return Promise.resolve();
-    }
     if (this.mode === 'serial' && this.port && this.port.isOpen) {
       return new Promise((resolve, reject) => {
         this.port.write(frame, (err) => {

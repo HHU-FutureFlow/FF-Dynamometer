@@ -2,9 +2,8 @@
 
 const assert = require('assert');
 const proto = require('../electron/protocol');
-const { MockDevice } = require('../electron/mock-device');
 const { SerialManager } = require('../electron/serial-manager');
-const { runOtaUpdate } = require('../electron/ota-service');
+const { inspectFirmwareFile, parseVersionString, runOtaUpdate } = require('../electron/ota-service');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -13,6 +12,48 @@ let passed = 0;
 function check(cond, msg) {
   assert.ok(cond, msg);
   passed++;
+}
+
+function createOtaLoopback() {
+  let state = null;
+  return {
+    async sendCommand(cmd, payload = Buffer.alloc(0)) {
+      if (cmd === proto.CMD.STREAM_CTRL) {
+        return Buffer.from([proto.STATUS.OK]);
+      }
+      if (cmd === proto.CMD.OTA_BEGIN) {
+        const size = payload.readUInt32LE(0);
+        const crc = payload.readUInt32LE(4);
+        const version = payload.readUInt32LE(8);
+        if (size === 0 || size > proto.APP_MAX_SIZE) {
+          return Buffer.from([proto.STATUS.BAD_PARAM]);
+        }
+        state = { size, crc, version, buf: Buffer.alloc(size), nextOff: 0 };
+        return Buffer.from([proto.STATUS.OK]);
+      }
+      if (cmd === proto.CMD.OTA_DATA) {
+        if (!state || payload.length < 5) return Buffer.from([proto.STATUS.BAD_PARAM]);
+        const off = payload.readUInt32LE(0);
+        const chunk = payload.subarray(4);
+        if (off !== state.nextOff || off + chunk.length > state.size) {
+          return Buffer.from([proto.STATUS.BAD_PARAM]);
+        }
+        chunk.copy(state.buf, off);
+        state.nextOff += chunk.length;
+        const rsp = Buffer.alloc(5);
+        rsp[0] = proto.STATUS.OK;
+        rsp.writeUInt32LE(state.nextOff >>> 0, 1);
+        return rsp;
+      }
+      if (cmd === proto.CMD.OTA_COMMIT) {
+        if (!state || state.nextOff !== state.size) return Buffer.from([proto.STATUS.BAD_PARAM]);
+        const ok = proto.crc32(state.buf) === state.crc;
+        state = null;
+        return Buffer.from([ok ? proto.STATUS.OK : proto.STATUS.BAD_CRC]);
+      }
+      return Buffer.from([proto.STATUS.UNKNOWN_CMD]);
+    },
+  };
 }
 
 async function main() {
@@ -50,50 +91,62 @@ async function main() {
   check(received[0].validCrc && received[0].cmd === proto.CMD.GET_INFO, 'first frame GET_INFO');
   check(received[1].validCrc && received[1].cmd === proto.CMD.STREAM_CTRL && received[1].payload[0] === 1, 'second frame STREAM_CTRL');
 
-  // 5. MockDevice direct protocol test (GET_INFO, GET_LIVE, LOG_INFO, LOG_READ, CFG_SET)
-  const replies = [];
-  const mock = new MockDevice((buf) => replies.push(buf));
-  const p2 = new proto.FrameParser((f) => {
-    if (f.cmd === (proto.CMD.GET_INFO | 0x80)) {
-      const info = proto.decodeInfo(f.payload);
-      check(info.fwVersion === 'v1.1.0', 'mock FW version v1.1.0');
-      check(info.flashOk && info.jedecId === 0xEF4014, 'mock W25Q80 JEDEC ID');
-      check(info.logCount === 600, 'mock seeded 600 logs');
-    } else if (f.cmd === (proto.CMD.GET_LIVE | 0x80)) {
-      const live = proto.decodeLive(f.payload);
-      check(live.voltageMv > 0 && live.uiPageName === 'MAIN', 'mock live payload valid');
-    } else if (f.cmd === (proto.CMD.LOG_READ | 0x80)) {
-      const lr = proto.decodeLogRead(f.payload);
-      check(lr.count === 10 && lr.records[0].seq === 5, 'mock log read slice');
-    }
-  });
-  mock.writeFromHost(proto.buildFrame(proto.CMD.GET_INFO));
-  mock.writeFromHost(proto.buildFrame(proto.CMD.GET_LIVE));
-  mock.writeFromHost(proto.buildFrame(proto.CMD.LOG_READ, proto.encodeLogReadPayload(5, 10)));
-  for (const r of replies) p2.feed(r);
+  // 5. Payload decoders (GET_INFO, GET_LIVE, LOG_INFO, LOG_READ)
+  const infoPl = Buffer.alloc(32, 0);
+  infoPl[0] = proto.STATUS.OK;
+  infoPl.writeUInt32LE(0x00010100, 1);
+  infoPl.writeUInt16LE(0x0100, 5);
+  infoPl[19] = 0x14; infoPl[20] = 0x40; infoPl[21] = 0xEF;
+  infoPl.writeUInt32LE(600, 23);
+  const info = proto.decodeInfo(infoPl);
+  check(info.fwVersion === 'v1.1.0', 'decodeInfo FW version');
+  check(info.blVersion === 'v1.0', 'decodeInfo BL version');
+  check(info.flashOk && info.jedecId === 0xEF4014, 'decodeInfo W25Q80 JEDEC ID');
 
-  // 6. SerialManager simulator + full OTA roundtrip
+  const livePl = Buffer.alloc(33, 0);
+  livePl[0] = proto.STATUS.OK;
+  livePl.writeUInt32LE(125, 1);
+  livePl.writeUInt16LE(24150, 5);
+  livePl.writeInt16LE(352, 7);
+  livePl.writeInt32LE(5200, 9);
+  livePl.writeInt32LE(125580, 13);
+  livePl[32] = 2;
+  const live = proto.decodeLive(livePl);
+  check(live.voltageV === 24.15 && live.currentA === 5.2 && live.uiPageName === 'WAVE', 'decodeLive fields');
+
+  const logPl = Buffer.alloc(5 + 16, 0);
+  logPl[0] = proto.STATUS.OK;
+  logPl[1] = 1;
+  logPl.writeUInt32LE(42, 5);
+  logPl.writeUInt32LE(100, 9);
+  logPl.writeInt32LE(2000, 13);
+  logPl.writeUInt16LE(12000, 17);
+  logPl.writeInt16LE(305, 19);
+  const lr = proto.decodeLogRead(logPl);
+  check(lr.count === 1 && lr.records[0].seq === 42 && lr.records[0].powerW === 24, 'decodeLogRead slice');
+
+  // 6. SerialManager excludes any virtual simulator port
   const sm = new SerialManager();
-  await sm.connect('SIMULATOR');
-  check(sm.isConnected(), 'simulator connected');
+  const ports = await sm.listPorts();
+  check(!ports.some((p) => p.path === 'SIMULATOR'), 'SerialManager does not expose SIMULATOR');
+  check(!sm.isConnected(), 'SerialManager starts disconnected');
 
+  // 7. OTA inspect + version parsing + loopback transfer
+  check(parseVersionString('v1.2.3') === 0x00010203, 'parseVersionString');
   const tmpBin = path.join(os.tmpdir(), 'ff-dyn-ota-test.bin');
   const fakeFw = Buffer.alloc(1024);
   for (let i = 0; i < fakeFw.length; i++) fakeFw[i] = (i * 37 + 11) & 0xFF;
   fs.writeFileSync(tmpBin, fakeFw);
 
+  const meta = inspectFirmwareFile(tmpBin);
+  check(meta.validSize && meta.chunks === 4, 'inspectFirmwareFile metadata');
+
   const stages = [];
-  const otaRes = await runOtaUpdate(sm, tmpBin, 'v1.2.0', (p) => stages.push(p.stage));
+  const otaRes = await runOtaUpdate(createOtaLoopback(), tmpBin, 'v1.2.0', (p) => stages.push(p.stage));
   fs.unlinkSync(tmpBin);
-  check(otaRes.ok && otaRes.size === 1024, 'OTA update succeeded over simulator');
+  check(otaRes.ok && otaRes.size === 1024, 'OTA update succeeded over loopback');
   check(stages.includes('begin') && stages.includes('data') && stages.includes('commit') && stages.includes('done'), 'OTA reported all stages');
 
-  // Verify CFG_SET + CFG_GET through SerialManager
-  await sm.sendCommand(proto.CMD.CFG_SET, proto.encodeConfig({ ...cfg, backlight_pct: 45 }));
-  const gotCfg = proto.decodeConfig(await sm.sendCommand(proto.CMD.CFG_GET)).config;
-  check(gotCfg.backlight_pct === 45 && gotCfg.seq >= 2, 'CFG_SET persisted in simulator');
-
-  await sm.disconnect();
   console.log(`[PASS] host-app protocol tests (${passed} assertions)`);
 }
 

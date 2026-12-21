@@ -74,13 +74,6 @@
         </div>
 
         <div class="topbar-right">
-          <div class="sim-controls" id="sim-controls" hidden>
-            <span class="sim-label">模拟负载</span>
-            <button type="button" class="chip-btn active" data-scenario="normal">常规</button>
-            <button type="button" class="chip-btn" data-scenario="pulse">脉冲</button>
-            <button type="button" class="chip-btn" data-scenario="regen">回馈</button>
-            <button type="button" class="chip-btn" data-scenario="fault">告警</button>
-          </div>
           <span class="status-pill" id="global-state-pill">离线</span>
         </div>
       </header>
@@ -458,7 +451,7 @@
               <input type="text" id="manual-hex" class="input-field input-sm mono" placeholder="可选 Hex 负载，如 01" />
               <button type="button" class="btn btn-primary btn-sm" id="btn-manual-send" disabled>发送指令</button>
             </div>
-            <pre class="console-box" id="console-log">就绪。连接设备或虚拟演示设备后可实时抓包查看 TX/RX 帧。</pre>
+            <pre class="console-box" id="console-log">就绪。连接设备后可实时抓包查看 TX/RX 帧。</pre>
           </article>
         </section>
       </main>

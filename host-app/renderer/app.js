@@ -147,7 +147,6 @@
     $('btn-cfg-save').disabled = !connected;
     $('btn-manual-send').disabled = !connected;
     $('btn-ota-start').disabled = !connected || !state.otaFile || !state.otaFile.validSize;
-    $('sim-controls').hidden = !(connected && mode === 'mock');
 
     const pill = $('global-state-pill');
     if (!connected) {
@@ -158,7 +157,7 @@
       $('sb-flash').textContent = '--';
       $('sb-logs').textContent = '--';
     } else {
-      pill.textContent = mode === 'mock' ? '模拟在线' : 'USB 在线';
+      pill.textContent = 'USB 在线';
       pill.className = 'status-pill run';
     }
   }
@@ -169,18 +168,23 @@
       const sel = $('port-select');
       const prev = sel.value;
       sel.innerHTML = '';
+      if (ports.length === 0) {
+        const opt = document.createElement('option');
+        opt.value = '';
+        opt.textContent = '未检测到串口设备';
+        sel.appendChild(opt);
+        return;
+      }
       for (const p of ports) {
         const opt = document.createElement('option');
         opt.value = p.path;
-        opt.textContent = p.isSimulator
-          ? `★ ${p.friendlyName}`
-          : `${p.isLikelyDevice ? '● ' : ''}${p.path} — ${p.friendlyName}`;
+        opt.textContent = `${p.isLikelyDevice ? '● ' : ''}${p.path} — ${p.friendlyName}`;
         sel.appendChild(opt);
       }
       if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
         sel.value = prev;
       } else {
-        const best = ports.find((p) => !p.isSimulator && p.isLikelyDevice) || ports[0];
+        const best = ports.find((p) => p.isLikelyDevice) || ports[0];
         if (best) sel.value = best.path;
       }
     } catch (err) {
@@ -196,13 +200,13 @@
       return;
     }
     const portPath = $('port-select').value;
-    if (!portPath) return toast('请先选择串口或虚拟演示设备', 'warn');
+    if (!portPath) return toast('请先选择串口设备', 'warn');
 
     try {
       const res = await window.ffApi.connect(portPath, 115200);
       setConnectedUi(true, res.mode);
       resetSessionStats();
-      toast(res.mode === 'mock' ? '已连接虚拟演示设备（可立即体验完整功能）' : `已连接 ${res.portPath}`, 'ok');
+      toast(`已连接 ${res.portPath}`, 'ok');
 
       // Initial device handshake
       const info = await window.ffApi.getInfo();
@@ -239,14 +243,6 @@
       toast(err.message, 'err');
     }
   });
-
-  for (const btn of document.querySelectorAll('#sim-controls .chip-btn')) {
-    btn.addEventListener('click', async () => {
-      for (const b of document.querySelectorAll('#sim-controls .chip-btn')) b.classList.remove('active');
-      btn.classList.add('active');
-      await window.ffApi.setMockScenario(btn.dataset.scenario);
-    });
-  }
 
   // ==================== Live Telemetry ====================
   function resetSessionStats() {
@@ -323,7 +319,7 @@
     if (isErr) { pill.textContent = 'ERR'; pill.className = 'status-pill err'; }
     else if (isOv || isOc || isOt) { pill.textContent = 'CAU'; pill.className = 'status-pill cau'; }
     else if (isHld) { pill.textContent = 'HLD'; pill.className = 'status-pill cau'; }
-    else { pill.textContent = state.mode === 'mock' ? '模拟 RUN' : 'RUN'; pill.className = 'status-pill run'; }
+    else { pill.textContent = 'RUN'; pill.className = 'status-pill run'; }
 
     // Hardware LCD Mirror
     $('mirror-page-label').textContent = d.uiPageName;

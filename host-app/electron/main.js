@@ -58,16 +58,6 @@ ipcMain.handle('serial:disconnect', async () => {
   return { connected: false };
 });
 
-ipcMain.handle('mock:scenario', async (_evt, scenario) => {
-  serial.setMockScenario(scenario);
-  return { ok: true, scenario };
-});
-
-ipcMain.handle('mock:page', async (_evt, page) => {
-  serial.setMockPage(page);
-  return { ok: true, page };
-});
-
 ipcMain.handle('cmd:getInfo', async () => {
   const pl = await serial.sendCommand(proto.CMD.GET_INFO);
   if (pl[0] !== proto.STATUS.OK) {
