@@ -119,7 +119,7 @@ async fn cmd_log_info(state: State<'_, AppState>) -> Result<LogInfo, String> {
     protocol::decode_log_info(&pl)
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct LogBatchProgress {
     loaded: usize,

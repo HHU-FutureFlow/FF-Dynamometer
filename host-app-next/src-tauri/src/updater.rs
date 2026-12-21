@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
@@ -631,7 +631,9 @@ pub fn schedule_exe_swap_and_restart(_staged_exe: &Path) -> Result<(), String> {
     Err("仅支持 Windows 自动替换".into())
 }
 
+#[cfg(test)]
 pub fn apply_patch_in_memory_check(old: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Read;
     let mut buf = Vec::new();
     Bspatch::new(patch)
         .map_err(|e| e.to_string())?
@@ -661,5 +663,21 @@ mod tests {
         assert!(validate_safe_url("http://evil.com/x", false).is_err());
         assert!(validate_safe_url("javascript:alert(1)", false).is_err());
         assert!(validate_safe_url("", true).is_ok());
+    }
+
+    #[test]
+    fn bsdiff_patch_roundtrip() {
+        use qbsdiff::Bsdiff;
+        let old: Vec<u8> = (0..16384).map(|i| (i * 31 % 251) as u8).collect();
+        let mut new = old.clone();
+        new[100..120].fill(0xAA);
+        new.extend_from_slice(b"FF-PowerMeter-v1.2.1");
+        let mut patch = Vec::new();
+        Bsdiff::new(&old, &new)
+            .compare(io::Cursor::new(&mut patch))
+            .unwrap();
+        let rebuilt = apply_patch_in_memory_check(&old, &patch).unwrap();
+        assert_eq!(rebuilt, new);
+        assert!(patch.len() < 1024);
     }
 }

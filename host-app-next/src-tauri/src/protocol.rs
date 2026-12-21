@@ -116,14 +116,6 @@ impl FrameParser {
         }
     }
 
-    pub fn reset(&mut self) {
-        self.state = 0;
-        self.cmd = 0;
-        self.len = 0;
-        self.pos = 0;
-        self.crc = 0;
-    }
-
     pub fn feed<F: FnMut(ParsedFrame)>(&mut self, chunk: &[u8], mut on_frame: F) {
         for &b in chunk {
             match self.state {
