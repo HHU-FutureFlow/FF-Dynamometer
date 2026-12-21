@@ -125,6 +125,8 @@ pub enum Action {
     ToggleAutoCheck,
     UpdSave,
     UpdReset,
+    JumpToUpdate,
+    DismissUpdatePopup,
     ToggleHideStream,
     ConsoleClear,
     ManualCmdPrev,
@@ -318,6 +320,11 @@ pub struct App {
     pub host_staged: Option<PathBuf>,
     pub host_busy: bool,
     pub upd_status: (String, u8),
+    pub update_popup_open: bool,
+    pub update_popup_spring: Spring,
+    pub update_popup_pane: u8,
+    pub update_popup_title: String,
+    pub update_popup_desc: String,
 
     // Console state
     pub raw_lines: VecDeque<String>,
@@ -432,6 +439,11 @@ impl App {
             host_staged: None,
             host_busy: false,
             upd_status: (String::new(), 0),
+            update_popup_open: false,
+            update_popup_spring: Spring::new(0.0, 290.0, 24.0),
+            update_popup_pane: 1,
+            update_popup_title: String::new(),
+            update_popup_desc: String::new(),
             raw_lines: VecDeque::with_capacity(220),
             hide_stream: true,
             manual_cmd_idx: 0,
@@ -460,7 +472,20 @@ impl App {
         app.apply_dwm_chrome();
         app.refresh_ports();
         app.trigger_quick_scan();
+        if app.settings.auto_check_updates {
+            app.trigger_startup_update_check();
+        }
         app
+    }
+
+    pub fn trigger_startup_update_check(&self) {
+        let base = self.settings.update_base_url.clone();
+        self.spawn_bg(move |q, h| {
+            // Let initial window frame and port quick scan complete first.
+            thread::sleep(std::time::Duration::from_millis(1200));
+            let r = updater::check_host_update(&base);
+            push_ev(&q, h, BgEvent::AppCheck(r, true));
+        });
     }
 
     pub fn field(&self, id: FieldId) -> &str {
@@ -572,6 +597,7 @@ impl App {
             || self.modal_spring.active()
             || self.connect_modal_spring.active()
             || self.port_menu_spring.active()
+            || self.update_popup_spring.active()
             || self.tgl_rot.active()
             || self.tgl_inv.active()
             || self.tgl_bgr.active()
@@ -605,6 +631,7 @@ impl App {
         active |= self.modal_spring.step(dt);
         active |= self.connect_modal_spring.step(dt);
         active |= self.port_menu_spring.step(dt);
+        active |= self.update_popup_spring.step(dt);
         active |= self.tgl_rot.step(dt);
         active |= self.tgl_inv.step(dt);
         active |= self.tgl_bgr.step(dt);
@@ -744,8 +771,19 @@ impl App {
                     self.append_ota_log(format!("失败: {e}"));
                     self.push_toast(e, 2);
                 }
-                BgEvent::FwCheck(Ok(res), _silent) => {
+                BgEvent::FwCheck(Ok(res), silent) => {
                     self.fw_status = res.reason.clone();
+                    if silent && res.update_available && !self.update_popup_open {
+                        self.update_popup_pane = 0;
+                        self.update_popup_title = format!("发现新固件 v{}", res.manifest.version);
+                        self.update_popup_desc = if res.can_ota {
+                            "点击前往固件与更新页面升级".into()
+                        } else {
+                            res.reason.clone()
+                        };
+                        self.update_popup_open = true;
+                        self.update_popup_spring.target = 1.0;
+                    }
                     self.fw_check = Some(res);
                 }
                 BgEvent::FwCheck(Err(e), silent) => {
@@ -784,6 +822,17 @@ impl App {
                             fmt_bytes(res.download_size)
                         )
                     };
+                    if !res.up_to_date {
+                        self.update_popup_pane = 1;
+                        self.update_popup_title = format!("发现新版本 v{}", res.target_version);
+                        self.update_popup_desc = if res.is_delta_patch {
+                            format!("增量补丁 {}，点击前往更新", fmt_bytes(res.download_size))
+                        } else {
+                            format!("安装包 {}，点击前往更新", fmt_bytes(res.download_size))
+                        };
+                        self.update_popup_open = true;
+                        self.update_popup_spring.target = 1.0;
+                    }
                     self.host_check = Some(res);
                 }
                 BgEvent::AppCheck(Err(e), silent) => {
@@ -1378,6 +1427,21 @@ impl App {
                 self.settings.update_base_url.clear();
                 let _ = updater::save_settings(&self.settings);
                 self.upd_status = ("已恢复默认".into(), 0);
+            }
+            Action::JumpToUpdate => {
+                let pane = self.update_popup_pane;
+                self.update_popup_open = false;
+                self.update_popup_spring.target = 0.0;
+                if self.connect_modal {
+                    self.connect_modal = false;
+                    self.connect_modal_spring.target = 0.0;
+                }
+                self.handle_action(Action::Nav(ViewId::Ota));
+                self.handle_action(Action::OtaPane(pane));
+            }
+            Action::DismissUpdatePopup => {
+                self.update_popup_open = false;
+                self.update_popup_spring.target = 0.0;
             }
             Action::ToggleHideStream => {
                 self.hide_stream = !self.hide_stream;

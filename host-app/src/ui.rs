@@ -29,6 +29,9 @@ pub fn render(app: &mut App, g: &mut Gfx) {
         if app.port_menu_spring.value > 0.01 {
             draw_port_popover(app, g, &t, w);
         }
+        if app.update_popup_spring.value > 0.01 {
+            draw_update_popup(app, g, &t, w);
+        }
         draw_toasts(app, g, &t, w, h);
         g.end();
         return;
@@ -65,6 +68,9 @@ pub fn render(app: &mut App, g: &mut Gfx) {
     }
     if app.connect_modal_spring.value > 0.01 {
         draw_connect_modal(app, g, &t, w, h);
+    }
+    if app.update_popup_spring.value > 0.01 {
+        draw_update_popup(app, g, &t, w);
     }
     draw_toasts(app, g, &t, w, h);
     g.end();
@@ -1486,6 +1492,55 @@ fn draw_connect_modal(app: &mut App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
     draw_button(app, g, t, Rect::new(r.x + 20.0, by, 84.0, 30.0), "稍后进入", Action::CloseConnectModal, 920, 0, true);
     let can_conn = !app.ports.is_empty();
     draw_button(app, g, t, Rect::new(r.x + mw - 120.0, by, 100.0, 30.0), "立即连接", Action::ConnectFromModal, 921, 1, can_conn);
+}
+
+fn draw_update_popup(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
+    let a = app.update_popup_spring.value.clamp(0.0, 1.0);
+    let pw = 304.0;
+    let ph = 104.0;
+    let r = Rect::new(w - pw - 16.0, TITLE_H + 12.0 - (1.0 - a) * 12.0, pw, ph);
+
+    push_hit(app, r, Action::ModalNoop, 949);
+    g.fill_round(
+        Rect::new(r.x - 2.0, r.y + 5.0, r.w + 4.0, r.h + 2.0),
+        12.0,
+        t.shadow.with_a(if t.dark { 0.36 * a } else { 0.10 * a }),
+    );
+    g.fill_round(r, 11.0, t.bg_surface.with_a(a));
+    g.stroke_round(r.inset(0.5), 11.0, t.accent.with_a(0.45 * a), 1.0);
+    g.fill_round(Rect::new(r.x + 1.0, r.y + 12.0, 3.0, r.h - 24.0), 1.5, t.accent.with_a(a));
+
+    g.fill_circle(r.x + 22.0, r.y + 24.0, 8.0, t.accent_soft.with_a(t.accent_soft.3 * a));
+    g.draw_icon(Icon::Upload, r.x + 22.0, r.y + 24.0, 10.5, t.accent.with_a(a), 1.6);
+    g.text(
+        &app.update_popup_title,
+        Rect::new(r.x + 38.0, r.y + 13.0, r.w - 72.0, 22.0),
+        12.5,
+        3,
+        false,
+        0,
+        t.text.with_a(a),
+    );
+    g.text(
+        &app.update_popup_desc,
+        Rect::new(r.x + 38.0, r.y + 35.0, r.w - 52.0, 18.0),
+        11.0,
+        0,
+        false,
+        0,
+        t.text_muted.with_a(a),
+    );
+
+    let close_r = Rect::new(r.x + r.w - 30.0, r.y + 8.0, 22.0, 22.0);
+    if app.hover_key == 950 {
+        g.fill_round(close_r, 6.0, t.bg_hover.with_a(a));
+    }
+    g.draw_icon(Icon::Close, close_r.x + 11.0, close_r.y + 11.0, 9.0, t.text_dim.with_a(a), 1.4);
+    push_hit(app, close_r, Action::DismissUpdatePopup, 950);
+
+    let by = r.y + ph - 38.0;
+    draw_button(app, g, t, Rect::new(r.x + r.w - 156.0, by, 60.0, 26.0), "稍后", Action::DismissUpdatePopup, 951, 0, true);
+    draw_button(app, g, t, Rect::new(r.x + r.w - 88.0, by, 74.0, 26.0), "去更新", Action::JumpToUpdate, 952, 1, true);
 }
 
 fn draw_toasts(app: &App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
