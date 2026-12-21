@@ -1,10 +1,20 @@
 # Changelog
 
-本文件记录 **FF-PowerMeter**（STM32F103C8T6 嵌入式固件 + Electron 桌面端上位机）的重要变更。
+本文件记录 **FF-PowerMeter**（STM32F103C8T6 嵌入式固件 + 原生 Rust Windows 桌面端上位机）的重要变更。
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
 ## [Unreleased]
+
+### Added
+- **固件**：新增可配置的 Astra 开机与 UI 动效设置（`boot_anim_flags`、`ui_anim_flags`、`anim_speed`、`boot_anim_hold`），并补充对应配置与协议单元测试。
+
+### Changed
+- **上位机**：将连接状态标签移至顶部居中胶囊旁并统一样式。
+- **文档与协议**：按开源项目通行规范重写 `README.md` 与 `docs/RELEASING.md`，更新历史设计文档说明；统一署名标识为 **FutureFlow**；开源协议变更为 **PolyForm Noncommercial License 1.0.0**（禁止商用）。
+
+### Fixed
+- **上位机**：修复串口下拉选中项透明度显示问题，并将 Win32/Shell/对话框调用延迟到 `RefCell` 借用之外执行。
 
 ## [1.3.1] - 2026-12-22
 

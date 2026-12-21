@@ -1,5 +1,7 @@
 # FF-PowerMeter 统一发版体系、上位机 OTA 与固件更新检测设计
 
+> **历史文档说明：** 本设计文档记录 `v1.1.0` 时期基于 Electron 的发版与更新方案（`2026-12-21`）。自 `v1.3.0` 起上位机已迁移至原生 Rust + Win32 + Direct2D + DirectWrite + `qbsdiff` 增量更新架构，当前发版与更新流程请参阅 [docs/RELEASING.md](../../RELEASING.md)。
+
 - **日期**：2026-12-21
 - **仓库**：`HHU-FutureFlow/FF-PowerMeter`
 - **范围**：版本单一来源脚本、跨平台固件测试、兼容性基线配置、GitHub Actions CI/Release 流水线、`electron-builder` 多平台打包、`electron-updater` 上位机 OTA、功率计固件更新检测与校验、更新相关 UI 及文档。
@@ -10,7 +12,7 @@
 
 目前 `FF-PowerMeter` 仓库没有 Git tag、没有 `.github/workflows`、没有桌面端打包与自动更新，且版本号分散在 `firmware/Common/Inc/fw_layout.h`、`host-app/package.json` 和 `host-app/renderer/index.html` 三处。固件端已经具备 `GET_INFO`（上报固件与 Bootloader 版本）以及 4 阶段掉电安全 USB CDC OTA（`OTA_BEGIN` / `OTA_DATA` / `OTA_COMMIT`），但上位机尚不能自动检查云端新版本并校验下载。
 
-本设计建立一套**零服务器运维成本、开箱即用、面向开源硬件团队**的统一发版与更新体系：
+本设计建立一套**零服务器运维成本、开箱即用、面向 FutureFlow 开源项目维护**的统一发版与更新体系：
 1. 推送一个 `vX.Y.Z` tag 即可自动校验版本、运行测试、编译 STM32 固件与生成清单、打包 Windows / macOS / Linux 上位机安装包，并产出 Draft GitHub Release。
 2. Electron 上位机支持检查、下载并安装自身更新（对未签名 macOS 与不支持原地覆盖的安装格式自动降级为外链下载引导）。
 3. 连接功率计设备后自动（或手动）检测是否有新版固件，经多重校验后预填到现有 OTA 面板，由用户点击确认刷写。

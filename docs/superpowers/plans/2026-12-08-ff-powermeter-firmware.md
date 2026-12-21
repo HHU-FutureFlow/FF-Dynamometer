@@ -1,6 +1,6 @@
 # FF-PowerMeter Firmware Implementation Plan
 
-> **Historical Document:** This implementation plan records the initial v1.0 firmware bring-up (`2026-12-08`). For current v1.1.0 features, build instructions, and acknowledgments, see [README.md](../../../README.md).
+> **Historical Document:** This implementation plan records the initial v1.0 firmware bring-up (`2026-12-08`). For current project overview, build instructions, and license terms (`PolyForm Noncommercial License 1.0.0`), see [README.md](../../../README.md).
 
 **Goal:** Build complete, production-ready STM32F103C8T6 firmware (`Bootloader + App <= 64 KB`) for the bidirectional XT60 power meter with `320×172 ST7789V` UI, `INA226` (`0.5 mΩ`) + `LM75BD` sensing, `W25Q80` OTA & `0.1 s` circular logging, and `USB CDC` host communication.
 

@@ -1,6 +1,6 @@
 # FF-PowerMeter Firmware Design Specification
 
-> **Historical Document:** This specification captures the initial v1.0 firmware bring-up design (`2026-12-08`). For current v1.1.0 features (4-page dual-key UI, Electron host app, acknowledgments, and MIT license), see [README.md](../../../README.md).
+> **Historical Document:** This specification captures the initial v1.0 firmware bring-up design (`2026-12-08`). For current project overview, native Rust host app, and license terms (`PolyForm Noncommercial License 1.0.0`), see [README.md](../../../README.md).
 
 **Date:** 2026-12-08  
 **Target MCU:** `STM32F103C8T6` (ARM Cortex-M3, LQFP48, 64 KB Flash, 20 KB SRAM, 8 MHz HSE)  
