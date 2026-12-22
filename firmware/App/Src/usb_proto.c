@@ -87,16 +87,21 @@ static int ext_write_split(const FlashDev_t *dev, uint32_t addr, const uint8_t *
   return 0;
 }
 
+static void wait_flash_idle(const FlashDev_t *dev) {
+  while (dev->is_busy()) {}
+}
+
 static void handle_frame(UsbProto_t *p) {
   uint8_t cmd = p->cur_cmd;
   uint16_t len = p->cur_len;
   const uint8_t *pl = &p->rx_buf[3];
   uint8_t rsp[USB_PROTO_MAX_PAYLOAD];
   uint8_t rcmd = (uint8_t)(cmd | 0x80U);
+  uint8_t st = USB_ST_OK;
 
   switch (cmd) {
     case USB_CMD_GET_INFO: {
-      if (len != 0U) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+      if (len != 0U) goto bad_param;
       memset(rsp, 0, 32U);
       rsp[0] = USB_ST_OK;
       wr_u32(&rsp[1], FW_VERSION_U32);
@@ -115,13 +120,12 @@ static void handle_frame(UsbProto_t *p) {
       if (p->ops.hist) hist_get_info(p->ops.hist, &oldest, &newest, &cnt);
       wr_u32(&rsp[23], cnt);
       wr_u32(&rsp[27], newest);
-      rsp[31] = 0U;
       send_frame(p, rcmd, rsp, 32U);
-      break;
+      return;
     }
 
     case USB_CMD_GET_LIVE: {
-      if (len != 0U || !p->ops.get_live) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+      if (len != 0U || !p->ops.get_live) goto bad_param;
       MeterSnapshot_t snap;
       uint32_t up = 0U;
       uint8_t keys = 0U;
@@ -131,18 +135,16 @@ static void handle_frame(UsbProto_t *p) {
       rsp[0] = USB_ST_OK;
       fill_live_payload(p, &rsp[1], &snap, up, newest, keys);
       send_frame(p, rcmd, rsp, USB_LIVE_EXT_LEN);
-      break;
+      return;
     }
 
-    case USB_CMD_STREAM_CTRL: {
-      if (len != 1U) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+    case USB_CMD_STREAM_CTRL:
+      if (len != 1U) goto bad_param;
       p->stream_enabled = (pl[0] != 0U);
-      send_status(p, cmd, USB_ST_OK);
       break;
-    }
 
     case USB_CMD_LOG_INFO: {
-      if (len != 0U || !p->ops.hist) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+      if (len != 0U || !p->ops.hist) goto bad_param;
       uint32_t oldest = 0U, newest = 0U, cnt = 0U;
       hist_get_info(p->ops.hist, &oldest, &newest, &cnt);
       rsp[0] = USB_ST_OK;
@@ -150,21 +152,15 @@ static void handle_frame(UsbProto_t *p) {
       wr_u32(&rsp[5], newest);
       wr_u32(&rsp[9], cnt);
       send_frame(p, rcmd, rsp, 13U);
-      break;
+      return;
     }
 
     case USB_CMD_LOG_READ: {
-      if (len != 6U || !p->ops.hist || pl[4] > 15U) {
-        send_status(p, cmd, USB_ST_BAD_PARAM);
-        return;
-      }
-      uint32_t start_seq = rd_u32(&pl[0]);
-      uint8_t req_cnt = pl[4];
+      if (len != 6U || !p->ops.hist || pl[4] > 15U) goto bad_param;
       HistRecord_t recs[15];
       uint8_t actual = 0U;
-      if (hist_read_seq(p->ops.hist, start_seq, recs, req_cnt, &actual) != 0) {
-        send_status(p, cmd, USB_ST_FLASH_ERR);
-        return;
+      if (hist_read_seq(p->ops.hist, rd_u32(&pl[0]), recs, pl[4], &actual) != 0) {
+        goto flash_err;
       }
       rsp[0] = USB_ST_OK;
       rsp[1] = actual;
@@ -175,120 +171,87 @@ static void handle_frame(UsbProto_t *p) {
         memcpy(&rsp[5], recs, (size_t)actual * sizeof(HistRecord_t));
       }
       send_frame(p, rcmd, rsp, (uint16_t)(5U + (uint16_t)actual * sizeof(HistRecord_t)));
-      break;
+      return;
     }
 
-    case USB_CMD_LOG_CLEAR: {
-      if (len != 0U || !p->ops.hist) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
-      if (hist_clear(p->ops.hist) != 0) { send_status(p, cmd, USB_ST_FLASH_ERR); return; }
-      send_status(p, cmd, USB_ST_OK);
+    case USB_CMD_LOG_CLEAR:
+      if (len != 0U || !p->ops.hist) goto bad_param;
+      if (hist_clear(p->ops.hist) != 0) goto flash_err;
       break;
-    }
 
-    case USB_CMD_CFG_GET: {
-      if (len != 0U || !p->ops.cfg) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+    case USB_CMD_CFG_GET:
+      if (len != 0U || !p->ops.cfg) goto bad_param;
       rsp[0] = USB_ST_OK;
       memcpy(&rsp[1], p->ops.cfg, sizeof(DeviceConfig_t));
       send_frame(p, rcmd, rsp, 1U + (uint16_t)sizeof(DeviceConfig_t));
-      break;
-    }
+      return;
 
     case USB_CMD_CFG_SET: {
-      if (len != sizeof(DeviceConfig_t) || !p->ops.cfg || !p->ops.flash) {
-        send_status(p, cmd, USB_ST_BAD_PARAM);
-        return;
-      }
+      if (len != sizeof(DeviceConfig_t) || !p->ops.cfg || !p->ops.flash) goto bad_param;
       DeviceConfig_t tmp;
       memcpy(&tmp, pl, sizeof(tmp));
-      if (config_save(p->ops.flash, &tmp) != 0) {
-        send_status(p, cmd, USB_ST_FLASH_ERR);
-        return;
-      }
+      if (config_save(p->ops.flash, &tmp) != 0) goto flash_err;
       *p->ops.cfg = tmp;
       if (p->ops.apply_cfg) p->ops.apply_cfg(p->ops.cfg);
-      send_status(p, cmd, USB_ST_OK);
       break;
     }
 
-    case USB_CMD_ENERGY_RESET: {
-      if (len != 0U) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+    case USB_CMD_ENERGY_RESET:
+      if (len != 0U) goto bad_param;
       if (p->ops.energy_reset) p->ops.energy_reset();
-      send_status(p, cmd, USB_ST_OK);
       break;
-    }
 
     case USB_CMD_OTA_BEGIN: {
-      if (len != 12U || !p->ops.flash) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
+      if (len != 12U || !p->ops.flash) goto bad_param;
       uint32_t sz = rd_u32(&pl[0]);
-      uint32_t crc = rd_u32(&pl[4]);
-      uint32_t ver = rd_u32(&pl[8]);
-      if (sz == 0U || sz > APP_MAX_SIZE) { send_status(p, cmd, USB_ST_BAD_PARAM); return; }
-
-      while (p->ops.flash->is_busy()) {}
+      if (sz == 0U || sz > APP_MAX_SIZE) goto bad_param;
+      wait_flash_idle(p->ops.flash);
       uint32_t sectors = (sz + W25Q_SECTOR_SIZE - 1U) / W25Q_SECTOR_SIZE;
       for (uint32_t s = 0U; s < sectors; s++) {
         if (p->ops.flash->sector_erase_start(W25Q_OTA_IMG_ADDR + s * W25Q_SECTOR_SIZE) != 0) {
-          send_status(p, cmd, USB_ST_FLASH_ERR);
-          return;
+          goto flash_err;
         }
-        while (p->ops.flash->is_busy()) {}
+        wait_flash_idle(p->ops.flash);
       }
       p->ota_active = true;
       p->ota_size = sz;
-      p->ota_crc32 = crc;
-      p->ota_version = ver;
+      p->ota_crc32 = rd_u32(&pl[4]);
+      p->ota_version = rd_u32(&pl[8]);
       p->ota_next_off = 0U;
-      send_status(p, cmd, USB_ST_OK);
       break;
     }
 
     case USB_CMD_OTA_DATA: {
-      if (!p->ota_active || len < 5U || len > 260U || !p->ops.flash) {
-        send_status(p, cmd, USB_ST_BAD_PARAM);
-        return;
-      }
+      if (!p->ota_active || len < 5U || len > 260U || !p->ops.flash) goto bad_param;
       uint32_t off = rd_u32(&pl[0]);
       uint16_t dlen = (uint16_t)(len - 4U);
-      if (off != p->ota_next_off || off + dlen > p->ota_size) {
-        send_status(p, cmd, USB_ST_BAD_PARAM);
-        return;
-      }
-      if (ext_write_split(p->ops.flash, W25Q_OTA_IMG_ADDR + off, &pl[4], dlen) != 0) {
-        send_status(p, cmd, USB_ST_FLASH_ERR);
-        return;
-      }
+      if (off != p->ota_next_off || off + dlen > p->ota_size) goto bad_param;
+      if (ext_write_split(p->ops.flash, W25Q_OTA_IMG_ADDR + off, &pl[4], dlen) != 0) goto flash_err;
       p->ota_next_off += dlen;
       rsp[0] = USB_ST_OK;
       wr_u32(&rsp[1], p->ota_next_off);
       send_frame(p, rcmd, rsp, 5U);
-      break;
+      return;
     }
 
     case USB_CMD_OTA_COMMIT: {
       if (len != 0U || !p->ota_active || p->ota_next_off != p->ota_size || !p->ops.flash) {
-        send_status(p, cmd, USB_ST_BAD_PARAM);
-        return;
+        goto bad_param;
       }
       uint8_t buf[W25Q_PAGE_SIZE];
       uint32_t crc = 0xFFFFFFFFUL;
-      uint32_t off = 0U;
-      while (off < p->ota_size) {
+      for (uint32_t off = 0U; off < p->ota_size;) {
         uint32_t chunk = p->ota_size - off;
         if (chunk > sizeof(buf)) chunk = sizeof(buf);
-        if (p->ops.flash->read(W25Q_OTA_IMG_ADDR + off, buf, chunk) != 0) {
-          send_status(p, cmd, USB_ST_FLASH_ERR);
-          return;
-        }
+        if (p->ops.flash->read(W25Q_OTA_IMG_ADDR + off, buf, chunk) != 0) goto flash_err;
         crc = fw_crc32_update(crc, buf, chunk);
         off += chunk;
       }
-      crc ^= 0xFFFFFFFFUL;
-      if (crc != p->ota_crc32) {
+      if ((crc ^ 0xFFFFFFFFUL) != p->ota_crc32) {
         p->ota_active = false;
-        send_status(p, cmd, USB_ST_BAD_CRC);
-        return;
+        st = USB_ST_BAD_CRC;
+        break;
       }
-
       OtaHeader_t hdr = {
           .magic = OTA_MAGIC,
           .version = p->ota_version,
@@ -298,25 +261,29 @@ static void handle_frame(UsbProto_t *p) {
           .header_crc32 = 0U,
       };
       hdr.header_crc32 = fw_crc32((const uint8_t *)&hdr, offsetof(OtaHeader_t, header_crc32));
-      if (p->ops.flash->sector_erase_start(W25Q_OTA_HDR_ADDR) != 0) {
-        send_status(p, cmd, USB_ST_FLASH_ERR);
-        return;
-      }
-      while (p->ops.flash->is_busy()) {}
+      if (p->ops.flash->sector_erase_start(W25Q_OTA_HDR_ADDR) != 0) goto flash_err;
+      wait_flash_idle(p->ops.flash);
       if (p->ops.flash->page_prog(W25Q_OTA_HDR_ADDR, (const uint8_t *)&hdr, sizeof(hdr)) != 0) {
-        send_status(p, cmd, USB_ST_FLASH_ERR);
-        return;
+        goto flash_err;
       }
       p->ota_active = false;
       send_status(p, cmd, USB_ST_OK);
       if (p->ops.request_reset) p->ops.request_reset();
-      break;
+      return;
     }
 
     default:
-      send_status(p, cmd, USB_ST_UNKNOWN_CMD);
+      st = USB_ST_UNKNOWN_CMD;
       break;
   }
+
+  send_status(p, cmd, st);
+  return;
+bad_param:
+  send_status(p, cmd, USB_ST_BAD_PARAM);
+  return;
+flash_err:
+  send_status(p, cmd, USB_ST_FLASH_ERR);
 }
 
 void usb_proto_init(UsbProto_t *p, const UsbProtoOps_t *ops) {
