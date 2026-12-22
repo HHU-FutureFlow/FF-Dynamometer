@@ -1779,27 +1779,50 @@ static void draw_set_scrollbar(int16_t sx, int16_t thumb_h) {
   g_anim.set_scr_prev_h = thumb_h;
 }
 
-static void draw_astra_checkbox(uint16_t x, uint16_t y, bool checked, uint16_t col,
-                                uint16_t bg_norm, uint16_t bg_hl, int16_t hl_y0, int16_t hl_y1) {
-  int16_t mid_y = (int16_t)(y + 4);
-  uint16_t bg = (mid_y >= hl_y0 && mid_y < hl_y1) ? bg_hl : bg_norm;
-  st7789_draw_round_rect_bg(x, y, 10U, 10U, 2U, col, bg, bg);
-  if (checked) {
-    st7789_fill_rect((uint16_t)(x + 3U), (uint16_t)(y + 3U), 4U, 4U, col);
+static uint16_t g_set_row_buf[SET_ROW_W];
+
+static void compose_med_str_line(uint16_t *line, uint16_t x_rel, int16_t y_glyph,
+                                 int16_t sy, const char *str, uint16_t fg) {
+  int16_t py = (int16_t)(sy - y_glyph);
+  if (py < 0 || py >= (int16_t)FONT_MED_H) return;
+  const uint8_t row_bytes = (uint8_t)((FONT_MED_W + 7U) / 8U);
+  uint16_t cx = x_rel;
+  for (size_t i = 0U; str[i] != '\0' && cx < SET_ROW_W; i++) {
+    const uint8_t *row = ui_font_med_glyph(str[i]) + (py * row_bytes);
+    uint16_t max_px = (uint16_t)(SET_ROW_W - cx);
+    if (max_px > FONT_MED_W) max_px = FONT_MED_W;
+    for (uint16_t px = 0U; px < max_px; px++) {
+      if (row[px >> 3U] & (uint8_t)(0x80U >> (px & 7U))) {
+        line[cx + px] = fg;
+      }
+    }
+    cx = (uint16_t)(cx + FONT_MED_W);
   }
 }
 
-static void draw_med_str_hl(uint16_t x, uint16_t y, const char *str,
-                            uint16_t fg, uint16_t bg,
-                            uint16_t fg_hl, uint16_t bg_hl,
-                            int16_t hl_y0, int16_t hl_y1) {
-  for (size_t i = 0U; str[i] != '\0'; i++) {
-    st7789_draw_glyph_1bpp_hl((uint16_t)(x + i * FONT_MED_W), (int16_t)y,
-                              FONT_MED_W, FONT_MED_H,
-                              ui_font_med_glyph(str[i]),
-                              fg, bg, fg_hl, bg_hl,
-                              hl_y0, hl_y1,
-                              (int16_t)y, (int16_t)(y + FONT_MED_H));
+static void compose_checkbox_line(uint16_t *line, uint16_t x_rel, int16_t y_chk,
+                                  int16_t sy, bool checked, uint16_t col) {
+  int16_t py = (int16_t)(sy - y_chk);
+  if (py < 0 || py >= 10) return;
+  uint16_t dy = 0U;
+  if (py < 2) dy = (uint16_t)(2 - py);
+  else if (py >= 8) dy = (uint16_t)(py - 7);
+
+  for (uint16_t px = 0U; px < 10U && (x_rel + px) < SET_ROW_W; px++) {
+    uint16_t dx = 0U;
+    if (px < 2U) dx = (uint16_t)(2U - px);
+    else if (px >= 8U) dx = (uint16_t)(px - 7U);
+
+    bool is_border = false;
+    if (dx > 0U && dy > 0U) {
+      if ((uint16_t)(dx * dx + dy * dy) <= 4U) is_border = true;
+    } else if (px < 2U || px >= 8U || py < 2 || py >= 8) {
+      is_border = true;
+    }
+
+    if (is_border || (checked && px >= 3U && px < 7U && py >= 3 && py < 7)) {
+      line[x_rel + px] = col;
+    }
   }
 }
 
@@ -1866,53 +1889,55 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
   uint16_t y = (uint16_t)(SET_ROW_Y0 + (uint16_t)row * SET_ROW_PITCH);
   int16_t ry0 = (int16_t)y;
   int16_t ry1 = (int16_t)(y + SET_ROW_H);
-
-  /* Paint row background split cleanly by sliding highlight band [hl_y0, hl_y1) */
-  int16_t oy0 = (hl_y0 > ry0) ? hl_y0 : ry0;
-  int16_t oy1 = (hl_y1 < ry1) ? hl_y1 : ry1;
-  if (oy0 > ry0) {
-    st7789_fill_rect(SET_ROW_X, (uint16_t)ry0, SET_ROW_W, (uint16_t)(oy0 - ry0), COLOR_BLACK);
-  }
-  if (oy1 > oy0) {
-    st7789_fill_rect(SET_ROW_X, (uint16_t)oy0, SET_ROW_W, (uint16_t)(oy1 - oy0), COLOR_TILE_FILL);
-    /* Sliding Astra cyan left rail */
-    st7789_fill_rect(SET_ROW_X, (uint16_t)oy0, 3U, (uint16_t)(oy1 - oy0), COLOR_CYAN);
-  }
-  if (oy1 < ry1) {
-    int16_t by0 = (oy1 > ry0) ? oy1 : ry0;
-    st7789_fill_rect(SET_ROW_X, (uint16_t)by0, SET_ROW_W, (uint16_t)(ry1 - by0), COLOR_BLACK);
-  }
-
-  draw_med_str_hl(18U, (uint16_t)(y + 1U), label,
-                  COLOR_DIM_GRAY, COLOR_BLACK, COLOR_WHITE, COLOR_TILE_FILL, hl_y0, hl_y1);
-
+  uint16_t tw = (uint16_t)(strlen(val) * FONT_MED_W);
+  uint16_t vx_rel = (uint16_t)(SET_ROW_W - 6U - tw);
+  int16_t px_bar = 0;
   if (row == UI_SET_BL) {
-    int16_t px = bl_px;
-    if (px < 0) px = 0;
-    if (px > (int16_t)SET_BL_BAR_W) px = (int16_t)SET_BL_BAR_W;
-    if (px > 0) {
-      st7789_fill_rect(SET_BL_BAR_X, (uint16_t)(y + SET_BL_BAR_YOFF),
-                       (uint16_t)px, SET_BL_BAR_H, COLOR_ORANGE);
+    px_bar = bl_px;
+    if (px_bar < 0) px_bar = 0;
+    if (px_bar > (int16_t)SET_BL_BAR_W) px_bar = (int16_t)SET_BL_BAR_W;
+    g_anim.set_bl_prev_px = px_bar;
+  }
+
+  /* Single-pass scanline blit: every pixel is written once with zero erase-then-draw flicker */
+  for (int16_t sy = ry0; sy < ry1; sy++) {
+    bool in_hl = (sy >= hl_y0 && sy < hl_y1);
+    uint16_t bg = in_hl ? COLOR_TILE_FILL : COLOR_BLACK;
+    uint16_t lbl_fg = in_hl ? COLOR_WHITE : COLOR_DIM_GRAY;
+
+    uint16_t fill_x = 0U;
+    if (in_hl) {
+      g_set_row_buf[0] = COLOR_CYAN;
+      g_set_row_buf[1] = COLOR_CYAN;
+      g_set_row_buf[2] = COLOR_CYAN;
+      fill_x = 3U;
     }
-    if (px < (int16_t)SET_BL_BAR_W) {
-      st7789_fill_rect((uint16_t)(SET_BL_BAR_X + px), (uint16_t)(y + SET_BL_BAR_YOFF),
-                       (uint16_t)(SET_BL_BAR_W - px), SET_BL_BAR_H, COLOR_GRID_DARK);
+    for (uint16_t x = fill_x; x < SET_ROW_W; x++) {
+      g_set_row_buf[x] = bg;
     }
-    g_anim.set_bl_prev_px = px;
-    uint16_t tw = (uint16_t)(strlen(val) * FONT_MED_W);
-    uint16_t vx = (uint16_t)(SET_ROW_X + SET_ROW_W - 6U - tw);
-    draw_med_str_hl(vx, (uint16_t)(y + 1U), val,
-                    val_col, COLOR_BLACK, val_col, COLOR_TILE_FILL, hl_y0, hl_y1);
-  } else {
-    uint16_t tw = (uint16_t)(strlen(val) * FONT_MED_W);
-    uint16_t vx = (uint16_t)(SET_ROW_X + SET_ROW_W - 6U - tw);
-    draw_med_str_hl(vx, (uint16_t)(y + 1U), val,
-                    val_col, COLOR_BLACK, val_col, COLOR_TILE_FILL, hl_y0, hl_y1);
-    if (has_chk) {
-      uint16_t cx = (uint16_t)(vx - 16U);
-      draw_astra_checkbox(cx, (uint16_t)(y + 3U), chk_on, val_col,
-                          COLOR_BLACK, COLOR_TILE_FILL, hl_y0, hl_y1);
+
+    compose_med_str_line(g_set_row_buf, (uint16_t)(18U - SET_ROW_X), (int16_t)(y + 1U),
+                         sy, label, lbl_fg);
+
+    if (row == UI_SET_BL) {
+      if (sy >= (int16_t)(y + SET_BL_BAR_YOFF) &&
+          sy < (int16_t)(y + SET_BL_BAR_YOFF + SET_BL_BAR_H)) {
+        uint16_t bx = (uint16_t)(SET_BL_BAR_X - SET_ROW_X);
+        for (int16_t i = 0; i < px_bar; i++) {
+          g_set_row_buf[bx + (uint16_t)i] = COLOR_ORANGE;
+        }
+        for (int16_t i = px_bar; i < (int16_t)SET_BL_BAR_W; i++) {
+          g_set_row_buf[bx + (uint16_t)i] = COLOR_GRID_DARK;
+        }
+      }
+    } else if (has_chk && vx_rel >= 16U) {
+      compose_checkbox_line(g_set_row_buf, (uint16_t)(vx_rel - 16U), (int16_t)(y + 3U),
+                            sy, chk_on, val_col);
     }
+
+    compose_med_str_line(g_set_row_buf, vx_rel, (int16_t)(y + 1U), sy, val, val_col);
+
+    st7789_blit_rect_rgb565(SET_ROW_X, (uint16_t)sy, SET_ROW_W, 1U, g_set_row_buf);
   }
 }
 
@@ -2031,7 +2056,12 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
       g_anim.set_hl_y_q8 = ASTRA_Q8(hl_y0);
       if (hl_y0 != old_hl_y) {
         for (uint8_t r = 0U; r < g_anim.set_unfold_row; r++) {
-          draw_set_row_data(r, cfg, st, hl_y0, hl_y1, bl_px);
+          int16_t ry0 = (int16_t)(SET_ROW_Y0 + r * SET_ROW_PITCH);
+          int16_t ry1 = (int16_t)(ry0 + SET_ROW_H);
+          if ((ry1 > old_hl_y && ry0 < (int16_t)(old_hl_y + SET_ROW_H)) ||
+              (ry1 > hl_y0 && ry0 < hl_y1)) {
+            draw_set_row_data(r, cfg, st, hl_y0, hl_y1, bl_px);
+          }
         }
         g_anim.set_hl_prev_y = hl_y0;
         int32_t scr_h = (int32_t)(((uint32_t)((uint8_t)st->set_item + 1U) * SET_LIST_H) / UI_SET_COUNT);
@@ -2230,8 +2260,13 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
         int16_t gy = (int16_t)(SET_ROW_Y0 + r * SET_ROW_PITCH + SET_ROW_H);
         if (gy >= min_y && gy < max_y) {
           bool in_hl = (gy >= cur_hl_y && gy < cur_hl_y1);
-          st7789_fill_rect(SET_ROW_X, (uint16_t)gy, SET_ROW_W, 1U, in_hl ? COLOR_TILE_FILL : COLOR_BLACK);
-          if (in_hl) st7789_fill_rect(SET_ROW_X, (uint16_t)gy, 3U, 1U, COLOR_CYAN);
+          if (in_hl) {
+            st7789_fill_rect(SET_ROW_X, (uint16_t)gy, 3U, 1U, COLOR_CYAN);
+            st7789_fill_rect((uint16_t)(SET_ROW_X + 3U), (uint16_t)gy,
+                             (uint16_t)(SET_ROW_W - 3U), 1U, COLOR_TILE_FILL);
+          } else {
+            st7789_fill_rect(SET_ROW_X, (uint16_t)gy, SET_ROW_W, 1U, COLOR_BLACK);
+          }
         }
       }
       g_anim.set_hl_prev_y = cur_hl_y;
