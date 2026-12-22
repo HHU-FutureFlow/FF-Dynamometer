@@ -6,8 +6,27 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-22
+
+### Added
+- **固件与上位机**：扩展 `GET_LIVE` 协议（在 33 字节兼容头后追加 27 字节 UI 与统计扩展负载），实时同步页面子状态、统计极值与 Toast 提示（`usb_proto` / `protocol.rs` / `app.rs` / `ui.rs`）。
+- **上位机**：固件 OTA 更新完成后支持后台自动重连设备。
+
 ### Changed
+- **固件体积与性能优化**：
+  - 外设驱动改用 CMSIS 寄存器操作，并对字库与开机 Logo 资源进行 LZ 压缩
+  - `meter_engine` 以 `udiv64_32` 替换 64 位除法运算
+  - `ui_frme` 移除 `snprintf` 依赖并精简渲染路径；`usb_proto` 精简帧处理逻辑
+  - CMake 编译启用 LTO、short enums 并禁用 unwind tables
+- **开机动画**：恢复 Astra 前的 FutureFlow 开机动画，并将配置项简化为启用开关与停留延时两项（保留配置结构体 ABI 兼容）。
+- **上位机性能**：降低 OTA 日志输出延迟与空闲时软件重绘开销。
 - **许可协议**：由 **PolyForm Noncommercial License 1.0.0** 变更为更常见的 **CC BY-NC-SA 4.0**（署名-非商业性使用-相同方式共享 4.0 国际）。
+- **CI/CD**：优化缓存策略、路径过滤并复用固件构建 Action。
+
+### Fixed
+- **固件**：SETUP 页面标题版本号改为从 `FW_VERSION_U32` 动态格式化；通过单次扫描线 blit 消除 SETUP 列表闪烁。
+- **UI**：移除 MAIN、STATS 与 WAVE 页面上的青色角括号装饰。
+- **上位机**：对齐 320×172 LCD 屏幕镜像与当前固件 UI 布局；修复标题栏最小化/最大化/关闭图标缩放尺寸问题。
 
 ## [1.3.2] - 2026-12-22
 
@@ -92,7 +111,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.2.0...v1.3.0
