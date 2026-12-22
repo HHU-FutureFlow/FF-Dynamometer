@@ -2,7 +2,21 @@
 #include <string.h>
 
 static uint32_t abs_u32(int32_t v) {
-  return (v < 0) ? (uint32_t)(-(int64_t)v) : (uint32_t)v;
+  return (v < 0) ? (uint32_t)(0U - (uint32_t)v) : (uint32_t)v;
+}
+
+/* Tiny 64-by-32 unsigned division to avoid pulling 694B __udivmoddi4 from libgcc */
+static uint64_t udiv64_32(uint64_t n, uint32_t d) {
+  uint64_t q = 0ULL;
+  uint64_t r = 0ULL;
+  for (int i = 63; i >= 0; i--) {
+    r = (r << 1U) | ((n >> (uint32_t)i) & 1ULL);
+    if (r >= (uint64_t)d) {
+      r -= (uint64_t)d;
+      q |= (1ULL << (uint32_t)i);
+    }
+  }
+  return q;
 }
 
 void meter_init(MeterEngine_t *m, const DeviceConfig_t *cfg) {
@@ -58,18 +72,20 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
   m->ina_err_cnt = 0U;
 
   /* Bus voltage: 1.25 mV/LSB */
-  int64_t v_raw_mv = ((int64_t)bus_raw * 5LL) / 4LL;
-  int64_t v_cal = (v_raw_mv * (int64_t)m->cfg->v_gain_ppm) / 1000000LL + (int64_t)m->cfg->v_offset_mv;
-  if (v_cal < 0LL) v_cal = 0LL;
-  if (v_cal > 65535LL) v_cal = 65535LL;
+  uint32_t v_raw_mv = ((uint32_t)bus_raw * 5U) >> 2U;
+  uint64_t v_num = (uint64_t)v_raw_mv * (uint64_t)m->cfg->v_gain_ppm;
+  int32_t v_cal = (int32_t)udiv64_32(v_num, 1000000U) + m->cfg->v_offset_mv;
+  if (v_cal < 0) v_cal = 0;
+  if (v_cal > 65535) v_cal = 65535;
   uint16_t v_mv = (uint16_t)v_cal;
 
   /* Shunt voltage: 2.5 uV/LSB -> I_ma = (shunt_raw * 2500 / shunt_uohm) */
   uint32_t shunt_uohm = (m->cfg->shunt_uohm == 0U) ? 500U : m->cfg->shunt_uohm;
-  int64_t i_cal = ((int64_t)shunt_raw * 2500LL * (int64_t)m->cfg->i_gain_ppm) /
-                  ((int64_t)shunt_uohm * 1000000LL) +
-                  (int64_t)m->cfg->i_offset_ma;
-  int32_t i_ma = (int32_t)i_cal;
+  uint32_t s_abs = abs_u32((int32_t)shunt_raw);
+  uint64_t i_num = (uint64_t)s_abs * 2500ULL * (uint64_t)m->cfg->i_gain_ppm;
+  uint32_t i_mag = (uint32_t)udiv64_32(udiv64_32(i_num, shunt_uohm), 1000000U);
+  int32_t i_cal = ((shunt_raw < 0) ? -(int32_t)i_mag : (int32_t)i_mag) + m->cfg->i_offset_ma;
+  int32_t i_ma = i_cal;
 
   m->last_v_mv = v_mv;
   m->last_i_ma = i_ma;
@@ -78,7 +94,7 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
   m->win_cnt++;
 
   uint32_t abs_i = abs_u32(i_ma);
-  uint64_t abs_p_mw = ((uint64_t)v_mv * (uint64_t)abs_i) / 1000ULL;
+  uint32_t abs_p_mw = (uint32_t)udiv64_32((uint64_t)v_mv * (uint64_t)abs_i, 1000U);
 
   if (dt_ms > 100U) dt_ms = 100U;
   m->session_ms += dt_ms;
@@ -102,11 +118,17 @@ void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
 
   if (abs_i >= 10U && dt_ms > 0U) {
     m->uas_acc += (uint64_t)abs_i * (uint64_t)dt_ms;
-    m->uws_acc += abs_p_mw * (uint64_t)dt_ms;
-    m->mah += (uint32_t)(m->uas_acc / 3600000ULL);
-    m->uas_acc %= 3600000ULL;
-    m->mwh += (uint32_t)(m->uws_acc / 3600000ULL);
-    m->uws_acc %= 3600000ULL;
+    m->uws_acc += (uint64_t)abs_p_mw * (uint64_t)dt_ms;
+    if (m->uas_acc >= 3600000ULL) {
+      uint32_t dm = (uint32_t)udiv64_32(m->uas_acc, 3600000U);
+      m->mah += dm;
+      m->uas_acc -= (uint64_t)dm * 3600000ULL;
+    }
+    if (m->uws_acc >= 3600000ULL) {
+      uint32_t dw = (uint32_t)udiv64_32(m->uws_acc, 3600000U);
+      m->mwh += dw;
+      m->uws_acc -= (uint64_t)dw * 3600000ULL;
+    }
   }
 }
 
@@ -117,15 +139,20 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   uint16_t v_mv = m->last_v_mv;
   int32_t  i_ma = m->last_i_ma;
   if (m->win_cnt > 0U) {
-    v_mv = (uint16_t)(m->v_sum_mv / (int64_t)m->win_cnt);
-    i_ma = (int32_t)(m->i_sum_ma / (int64_t)m->win_cnt);
+    v_mv = (uint16_t)udiv64_32((uint64_t)m->v_sum_mv, m->win_cnt);
+    if (m->i_sum_ma < 0) {
+      i_ma = -(int32_t)udiv64_32((uint64_t)(-m->i_sum_ma), m->win_cnt);
+    } else {
+      i_ma = (int32_t)udiv64_32((uint64_t)m->i_sum_ma, m->win_cnt);
+    }
     m->v_sum_mv = 0;
     m->i_sum_ma = 0;
     m->win_cnt = 0U;
   }
 
   uint32_t abs_i = abs_u32(i_ma);
-  int32_t p_mw = (int32_t)(((int64_t)v_mv * (int64_t)i_ma) / 1000LL);
+  uint32_t abs_p = (uint32_t)udiv64_32((uint64_t)v_mv * (uint64_t)abs_i, 1000U);
+  int32_t p_mw = (i_ma < 0) ? -(int32_t)abs_p : (int32_t)abs_p;
 
   out->voltage_mv = v_mv;
   out->current_ma = i_ma;
@@ -139,7 +166,7 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   out->v_max_mv = m->v_max_mv;
   out->i_max_ma = m->i_max_ma;
   out->p_max_mw = m->p_max_mw;
-  out->p_avg_mw = (m->stat_cnt > 0U) ? (uint32_t)(m->p_sum_mw / (uint64_t)m->stat_cnt) : 0U;
+  out->p_avg_mw = (m->stat_cnt > 0U) ? (uint32_t)udiv64_32(m->p_sum_mw, m->stat_cnt) : 0U;
   out->t_max_01c = m->t_max_01c;
   out->session_s = m->session_ms / 1000U;
 
@@ -149,8 +176,8 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
     out->status_flags |= METER_FLAG_DEADBAND_NULL;
     out->r_load_mohm = 0U;
   } else {
-    uint64_t r = ((uint64_t)v_mv * 1000ULL) / (uint64_t)abs_i;
-    out->r_load_mohm = (r > 9999999ULL) ? 9999999U : (uint32_t)r;
+    uint32_t r = ((uint32_t)v_mv * 1000U) / abs_i;
+    out->r_load_mohm = (r > 9999999U) ? 9999999U : r;
     if (i_ma > 0) {
       out->dir = METER_DIR_FWD;
     } else {
