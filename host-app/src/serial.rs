@@ -154,51 +154,51 @@ impl SerialManager {
         list
     }
 
+    pub fn probe_single_port(path: &str) -> Option<String> {
+        let frame = protocol::build_frame(protocol::cmd::GET_INFO, &[]).ok()?;
+        let mut port = serialport::new(path, 115_200)
+            .timeout(Duration::from_millis(120))
+            .open()
+            .ok()?;
+        if port.write_all(&frame).is_err() || port.flush().is_err() {
+            return None;
+        }
+        let mut parser = FrameParser::new();
+        let mut buf = [0u8; 128];
+        let deadline = std::time::Instant::now() + Duration::from_millis(180);
+        let mut matched_fw: Option<String> = None;
+        while std::time::Instant::now() < deadline && matched_fw.is_none() {
+            match port.read(&mut buf) {
+                Ok(n) if n > 0 => {
+                    parser.feed(&buf[..n], |f| {
+                        if f.valid_crc && f.cmd == (protocol::cmd::GET_INFO | 0x80) {
+                            if let Ok(info) = protocol::decode_info(&f.payload) {
+                                matched_fw = Some(info.fw_version);
+                            }
+                        }
+                    });
+                }
+                Ok(_) => continue,
+                Err(ref e)
+                    if e.kind() == std::io::ErrorKind::TimedOut
+                        || e.kind() == std::io::ErrorKind::Interrupted =>
+                {
+                    continue;
+                }
+                Err(_) => break,
+            }
+        }
+        matched_fw
+    }
+
     pub fn quick_probe_ports(ports: &[PortEntry]) -> Vec<(String, String)> {
         let mut found = Vec::new();
-        let Ok(frame) = protocol::build_frame(protocol::cmd::GET_INFO, &[]) else {
-            return found;
-        };
         let has_usb = ports.iter().any(|x| x.is_usb);
         for p in ports {
             if has_usb && !p.is_usb {
                 continue;
             }
-            let Ok(mut port) = serialport::new(&p.path, 115_200)
-                .timeout(Duration::from_millis(120))
-                .open()
-            else {
-                continue;
-            };
-            if port.write_all(&frame).is_err() || port.flush().is_err() {
-                continue;
-            }
-            let mut parser = FrameParser::new();
-            let mut buf = [0u8; 128];
-            let deadline = std::time::Instant::now() + Duration::from_millis(180);
-            let mut matched_fw: Option<String> = None;
-            while std::time::Instant::now() < deadline && matched_fw.is_none() {
-                match port.read(&mut buf) {
-                    Ok(n) if n > 0 => {
-                        parser.feed(&buf[..n], |f| {
-                            if f.valid_crc && f.cmd == (protocol::cmd::GET_INFO | 0x80) {
-                                if let Ok(info) = protocol::decode_info(&f.payload) {
-                                    matched_fw = Some(info.fw_version);
-                                }
-                            }
-                        });
-                    }
-                    Ok(_) => continue,
-                    Err(ref e)
-                        if e.kind() == std::io::ErrorKind::TimedOut
-                            || e.kind() == std::io::ErrorKind::Interrupted =>
-                    {
-                        continue;
-                    }
-                    Err(_) => break,
-                }
-            }
-            if let Some(fw) = matched_fw {
+            if let Some(fw) = Self::probe_single_port(&p.path) {
                 found.push((p.path.clone(), fw));
             }
         }

@@ -188,6 +188,8 @@ pub enum BgEvent {
     ManualResult(Result<(u8, u8, String), String>),
     OtaProgress(u8, u8, u64, String, u64),
     OtaDone(Result<(usize, String), String>),
+    OtaReconnectFound { port: String, fw_version: String },
+    OtaReconnectTimeout,
     FwCheck(Result<FirmwareCheckResult, String>, bool),
     FwDlProgress(u8),
     FwDlDone(Result<FirmwareFileMeta, String>),
@@ -346,6 +348,8 @@ pub struct App {
     pub ota_speed: u64,
     pub ota_hint: String,
     pub ota_busy: bool,
+    pub ota_reconnecting: bool,
+    pub ota_reconnect_cancel: Arc<AtomicBool>,
     pub ota_logs: Vec<String>,
     pub fw_check: Option<FirmwareCheckResult>,
     pub fw_status: String,
@@ -493,6 +497,8 @@ impl App {
             ota_speed: 0,
             ota_hint: "支持拖入或选择 .bin 固件文件".into(),
             ota_busy: false,
+            ota_reconnecting: false,
+            ota_reconnect_cancel: Arc::new(AtomicBool::new(false)),
             ota_logs: Vec::new(),
             fw_check: None,
             fw_status: "点击检查远端固件版本".into(),
@@ -881,7 +887,7 @@ impl App {
                 BgEvent::OtaDone(Ok(_)) => {
                     self.ota_busy = false;
                     self.ota_stage = 3;
-                    self.push_toast("升级已提交，设备即将重启", 1);
+                    self.start_ota_auto_reconnect();
                     need_paint = true;
                 }
                 BgEvent::OtaDone(Err(e)) => {
@@ -889,6 +895,45 @@ impl App {
                     self.append_ota_log(format!("失败: {e}"));
                     self.push_toast(e, 2);
                     need_paint = true;
+                }
+                BgEvent::OtaReconnectFound { port, fw_version } => {
+                    if self.ota_reconnect_cancel.load(Ordering::Relaxed) || self.connected {
+                        self.ota_reconnecting = false;
+                        continue;
+                    }
+                    self.ota_reconnecting = false;
+                    self.refresh_ports();
+                    if let Some(p) = self.ports.iter_mut().find(|x| x.path == port) {
+                        p.verified_fw = Some(fw_version.clone());
+                        p.note = format!("已识别 FF-PowerMeter {fw_version}");
+                        p.friendly_name = format!("{} (FF-PowerMeter {fw_version})", p.path);
+                        p.is_likely_device = true;
+                    }
+                    self.ports.sort_by_key(|p| {
+                        (p.verified_fw.is_none(), !p.is_likely_device, !p.is_usb, p.path.clone())
+                    });
+                    if let Some(idx) = self.ports.iter().position(|p| p.path == port) {
+                        self.selected_port = idx;
+                    }
+                    if self.connect_selected_port(self.settings.auto_check_updates || self.fw_check.is_some()) {
+                        let msg = format!("已自动重连 {port}（{fw_version}）");
+                        self.ota_hint = format!("升级完成，{msg}");
+                        self.append_ota_log(msg.clone());
+                        self.push_toast(msg, 1);
+                    } else {
+                        self.ota_hint = format!("检测到 {port}（{fw_version}），但重连失败");
+                        self.append_ota_log(format!("自动重连 {port} 失败，请手动连接"));
+                    }
+                    need_paint = true;
+                }
+                BgEvent::OtaReconnectTimeout => {
+                    if !self.ota_reconnect_cancel.load(Ordering::Relaxed) && self.ota_reconnecting {
+                        self.ota_reconnecting = false;
+                        self.ota_hint = "自动重连超时，请检查设备并手动连接".into();
+                        self.append_ota_log("自动重连超时，请检查设备并手动连接".into());
+                        self.push_toast("自动重连超时，请手动连接", 2);
+                        need_paint = true;
+                    }
                 }
                 BgEvent::FwCheck(Ok(res), silent) => {
                     self.fw_status = res.reason.clone();
@@ -1118,6 +1163,106 @@ impl App {
         }
     }
 
+    pub fn cancel_ota_reconnect(&mut self) {
+        self.ota_reconnect_cancel.store(true, Ordering::Relaxed);
+        self.ota_reconnecting = false;
+    }
+
+    fn start_ota_auto_reconnect(&mut self) {
+        self.ota_reconnect_cancel.store(true, Ordering::Relaxed);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.ota_reconnect_cancel = cancel.clone();
+        self.ota_reconnecting = true;
+        let preferred_port = (!self.port_label.is_empty()).then(|| self.port_label.clone());
+        // Release the old COM handle cleanly before the STM32 resets & re-enumerates USB.
+        self.serial.disconnect();
+        self.ota_hint = "升级已提交，正在等待设备重启并自动重连...".into();
+        self.append_ota_log("升级已提交，正在后台自动重连...".into());
+        self.push_toast("升级已提交，正在自动重连...", 1);
+
+        let ser = self.serial.clone();
+        self.spawn_bg(move |q, ep, h| {
+            // Wait for bootloader flash copy & USB re-enumeration.
+            if sleep_cancelable(&cancel, std::time::Duration::from_millis(1500)) {
+                return;
+            }
+            let deadline = Instant::now() + std::time::Duration::from_secs(30);
+            while Instant::now() < deadline {
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                let ports = ser.list_ports();
+                let candidates = order_reconnect_candidates(&ports, preferred_port.as_deref());
+                for path in candidates {
+                    if cancel.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    if let Some(fw) = SerialManager::probe_single_port(&path) {
+                        if !cancel.load(Ordering::Relaxed) {
+                            push_ev(
+                                &q,
+                                &ep,
+                                h,
+                                BgEvent::OtaReconnectFound {
+                                    port: path,
+                                    fw_version: fw,
+                                },
+                            );
+                        }
+                        return;
+                    }
+                }
+                if sleep_cancelable(&cancel, std::time::Duration::from_millis(800)) {
+                    return;
+                }
+            }
+            if !cancel.load(Ordering::Relaxed) {
+                push_ev(&q, &ep, h, BgEvent::OtaReconnectTimeout);
+            }
+        });
+    }
+
+    fn connect_selected_port(&mut self, check_fw_after: bool) -> bool {
+        let Some(port) = self.ports.get(self.selected_port).map(|p| p.path.clone()) else {
+            self.push_toast("请选择串口", 2);
+            return false;
+        };
+        match self.serial.connect(port.clone(), 115_200) {
+            Ok(()) => {
+                self.connected = true;
+                self.port_label = port.clone();
+                self.stream_on = true;
+                let ser = self.serial.clone();
+                let base = self.settings.update_base_url.clone();
+                self.spawn_bg(move |q, ep, h| {
+                    let info_r = ser
+                        .send_command(protocol::cmd::GET_INFO, &[], 1500)
+                        .and_then(|pl| protocol::decode_info(&pl));
+                    let dev_opt = info_r.as_ref().ok().cloned();
+                    push_ev(&q, &ep, h, BgEvent::Info(info_r));
+                    let cfg_r = ser
+                        .send_command(protocol::cmd::CFG_GET, &[], 1500)
+                        .and_then(|pl| protocol::decode_config(&pl));
+                    push_ev(&q, &ep, h, BgEvent::Config(cfg_r, false));
+                    let _ = ser.send_command(protocol::cmd::STREAM_CTRL, &[1], 1500);
+                    if check_fw_after {
+                        let fw_r = ota::check_firmware_update(
+                            dev_opt.as_ref(),
+                            updater::SHELL_VERSION,
+                            &base,
+                        );
+                        push_ev(&q, &ep, h, BgEvent::FwCheck(fw_r, true));
+                    }
+                });
+                true
+            }
+            Err(e) => {
+                self.push_toast(e, 2);
+                false
+            }
+        }
+    }
+
     fn append_ota_log(&mut self, msg: String) {
         self.append_ota_log_at(unix_secs_now(), msg);
     }
@@ -1257,43 +1402,14 @@ impl App {
             Action::ToggleConnect => {
                 self.port_menu_open = false;
                 self.port_menu_spring.target = 0.0;
+                self.cancel_ota_reconnect();
                 if self.connected {
                     self.serial.disconnect();
                     return;
                 }
-                let Some(port) = self.ports.get(self.selected_port).map(|p| p.path.clone()) else {
-                    self.push_toast("请选择串口", 2);
-                    return;
-                };
-                match self.serial.connect(port.clone(), 115_200) {
-                    Ok(()) => {
-                        self.stream_on = true;
-                        self.push_toast(format!("已连接 {port}"), 1);
-                        let ser = self.serial.clone();
-                        let auto = self.settings.auto_check_updates;
-                        let base = self.settings.update_base_url.clone();
-                        self.spawn_bg(move |q, ep, h| {
-                            let info_r = ser
-                                .send_command(protocol::cmd::GET_INFO, &[], 1500)
-                                .and_then(|pl| protocol::decode_info(&pl));
-                            let dev_opt = info_r.as_ref().ok().cloned();
-                            push_ev(&q, &ep, h, BgEvent::Info(info_r));
-                            let cfg_r = ser
-                                .send_command(protocol::cmd::CFG_GET, &[], 1500)
-                                .and_then(|pl| protocol::decode_config(&pl));
-                            push_ev(&q, &ep, h, BgEvent::Config(cfg_r, false));
-                            let _ = ser.send_command(protocol::cmd::STREAM_CTRL, &[1], 1500);
-                            if auto {
-                                let fw_r = ota::check_firmware_update(
-                                    dev_opt.as_ref(),
-                                    updater::SHELL_VERSION,
-                                    &base,
-                                );
-                                push_ev(&q, &ep, h, BgEvent::FwCheck(fw_r, true));
-                            }
-                        });
-                    }
-                    Err(e) => self.push_toast(e, 2),
+                let auto = self.settings.auto_check_updates;
+                if self.connect_selected_port(auto) {
+                    self.push_toast(format!("已连接 {}", self.port_label), 1);
                 }
             }
             Action::ToggleStream => {
@@ -1578,6 +1694,7 @@ impl App {
                 let Some(meta) = &self.ota_file else { return };
                 if !meta.valid_size { return; }
                 let path = PathBuf::from(&meta.file_path);
+                self.cancel_ota_reconnect();
                 let ver = self.field(FieldId::OtaVersion).to_string();
                 let ser = self.serial.clone();
                 self.ota_busy = true;
@@ -1740,6 +1857,36 @@ pub fn apply_dwm_chrome_hwnd(hwnd: HWND, dark: bool) {
             std::mem::size_of_val(&corner) as u32,
         );
     }
+}
+
+fn sleep_cancelable(cancel: &AtomicBool, dur: std::time::Duration) -> bool {
+    let step = std::time::Duration::from_millis(100);
+    let mut rem = dur;
+    while !rem.is_zero() {
+        if cancel.load(Ordering::Relaxed) {
+            return true;
+        }
+        let s = rem.min(step);
+        thread::sleep(s);
+        rem = rem.saturating_sub(s);
+    }
+    cancel.load(Ordering::Relaxed)
+}
+
+fn order_reconnect_candidates(ports: &[PortEntry], preferred: Option<&str>) -> Vec<String> {
+    let has_usb = ports.iter().any(|p| p.is_usb);
+    let mut items: Vec<&PortEntry> = ports
+        .iter()
+        .filter(|p| {
+            let is_pref = preferred.is_some_and(|pref| pref.eq_ignore_ascii_case(&p.path));
+            is_pref || !has_usb || p.is_usb
+        })
+        .collect();
+    items.sort_by_key(|p| {
+        let is_pref = preferred.is_some_and(|pref| pref.eq_ignore_ascii_case(&p.path));
+        (!is_pref, !p.is_likely_device, !p.is_usb, p.path.as_str())
+    });
+    items.into_iter().map(|p| p.path.clone()).collect()
 }
 
 fn unix_secs_now() -> u64 {
@@ -1928,5 +2075,51 @@ pub fn read_clipboard_text(hwnd: HWND) -> Option<String> {
         })();
         let _ = CloseClipboard();
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_port(path: &str, is_usb: bool, is_likely_device: bool) -> PortEntry {
+        PortEntry {
+            path: path.into(),
+            note: String::new(),
+            friendly_name: path.into(),
+            is_likely_device,
+            is_usb,
+            verified_fw: None,
+        }
+    }
+
+    #[test]
+    fn reconnect_candidates_prioritize_preferred_then_likely_usb() {
+        let ports = vec![
+            mk_port("COM1", false, false),
+            mk_port("COM10", true, false),
+            mk_port("COM22", true, true),
+            mk_port("COM5", true, false),
+        ];
+        assert_eq!(
+            order_reconnect_candidates(&ports, Some("COM5")),
+            vec!["COM5", "COM22", "COM10"]
+        );
+        assert_eq!(
+            order_reconnect_candidates(&ports, Some("com1")),
+            vec!["COM1", "COM22", "COM10", "COM5"]
+        );
+        assert_eq!(
+            order_reconnect_candidates(&ports, None),
+            vec!["COM22", "COM10", "COM5"]
+        );
+    }
+
+    #[test]
+    fn sleep_cancelable_exits_immediately_when_cancelled() {
+        let cancel = AtomicBool::new(true);
+        let start = Instant::now();
+        assert!(sleep_cancelable(&cancel, std::time::Duration::from_secs(5)));
+        assert!(start.elapsed() < std::time::Duration::from_millis(100));
     }
 }

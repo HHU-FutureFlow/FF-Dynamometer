@@ -481,6 +481,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_CLOSE => {
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
+                    h.app.cancel_ota_reconnect();
                     h.app.serial.disconnect();
                 }
             });
