@@ -208,7 +208,7 @@ impl SerialManager {
     pub fn connect(&self, port_path: String, baud_rate: u32) -> Result<(), String> {
         self.disconnect();
         let port = serialport::new(&port_path, baud_rate)
-            .timeout(Duration::from_millis(40))
+            .timeout(Duration::from_millis(15))
             .open()
             .map_err(|e| format!("打开串口失败: {e}"))?;
         let mut reader = port
@@ -356,7 +356,7 @@ impl SerialManager {
         }));
         {
             let mut port = writer.lock().map_err(|_| "串口锁异常".to_string())?;
-            if let Err(e) = port.write_all(&frame).and_then(|_| port.flush()) {
+            if let Err(e) = port.write_all(&frame) {
                 drop(port);
                 remove_pending(&self.pending, rcmd);
                 return Err(format!("串口写入失败: {e}"));

@@ -40,7 +40,7 @@ const TIMER_ANIM: usize = 1;
 struct Host {
     app: App,
     gfx: Gfx,
-    timer_on: bool,
+    timer_ms: u32,
 }
 
 thread_local! {
@@ -60,13 +60,14 @@ fn pt_dip(hwnd: HWND, lp: LPARAM) -> (f32, f32) {
 }
 
 fn sync_timer(hwnd: HWND, host: &mut Host) {
-    let want = host.app.needs_animation();
-    if want && !host.timer_on {
-        unsafe { let _ = SetTimer(Some(hwnd), TIMER_ANIM, 16, None); }
-        host.timer_on = true;
-    } else if !want && host.timer_on {
-        unsafe { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
-        host.timer_on = false;
+    let want = host.app.timer_interval_ms().unwrap_or(0);
+    if want != host.timer_ms {
+        if want == 0 {
+            unsafe { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
+        } else {
+            unsafe { let _ = SetTimer(Some(hwnd), TIMER_ANIM, want, None); }
+        }
+        host.timer_ms = want;
     }
 }
 
@@ -186,8 +187,11 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_APP_EVENT => {
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
-                    h.app.drain_events();
-                    request_paint(hwnd, h);
+                    if h.app.drain_events() {
+                        request_paint(hwnd, h);
+                    } else {
+                        sync_timer(hwnd, h);
+                    }
                 }
             });
             LRESULT(0)
@@ -195,11 +199,8 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
         WM_TIMER => {
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
-                    let keep = h.app.step_animations();
-                    if !keep && !h.app.needs_animation() && h.timer_on {
-                        unsafe { let _ = KillTimer(Some(hwnd), TIMER_ANIM); }
-                        h.timer_on = false;
-                    }
+                    h.app.step_animations();
+                    sync_timer(hwnd, h);
                     unsafe { let _ = InvalidateRect(Some(hwnd), None, false); }
                 }
             });
@@ -558,7 +559,7 @@ fn main() {
             *c.borrow_mut() = Some(Host {
                 app,
                 gfx,
-                timer_on: false,
+                timer_ms: 0,
             });
         });
 

@@ -5,6 +5,7 @@ use crate::serial::{PortEntry, SerialEvent, SerialManager};
 use crate::updater::{self, AppSettings, HostUpdateCheckResult};
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -185,7 +186,7 @@ pub enum BgEvent {
     EnergyReset(Result<(), String>),
     StreamSet(Result<bool, String>),
     ManualResult(Result<(u8, u8, String), String>),
-    OtaProgress(u8, u8, u64, String),
+    OtaProgress(u8, u8, u64, String, u64),
     OtaDone(Result<(usize, String), String>),
     FwCheck(Result<FirmwareCheckResult, String>, bool),
     FwDlProgress(u8),
@@ -240,6 +241,7 @@ pub struct App {
     pub dark: bool,
     pub serial: SerialManager,
     pub queue: Arc<Mutex<VecDeque<BgEvent>>>,
+    pub event_pending: Arc<AtomicBool>,
 
     // Navigation & animation state
     pub view: ViewId,
@@ -267,9 +269,11 @@ pub struct App {
     pub fw_notes_rect: Rect,
     pub fw_notes_scroll: f32,
     pub fw_notes_content_h: f32,
+    pub fw_notes_cache: Vec<crate::richtext::Block>,
     pub host_notes_rect: Rect,
     pub host_notes_scroll: f32,
     pub host_notes_content_h: f32,
+    pub host_notes_cache: Vec<crate::richtext::Block>,
     pub bl_slider_rect: Rect,
     pub dragging_bl: bool,
 
@@ -373,12 +377,19 @@ impl App {
     pub fn new(hwnd: HWND, settings: AppSettings) -> Self {
         let dark = settings.dark_mode.unwrap_or_else(system_prefers_dark);
         let queue: Arc<Mutex<VecDeque<BgEvent>>> = Arc::new(Mutex::new(VecDeque::new()));
+        let event_pending = Arc::new(AtomicBool::new(false));
         let q_clone = queue.clone();
+        let ep_clone = event_pending.clone();
         let hwnd_raw = hwnd.0 as isize;
         let serial = SerialManager::new(Arc::new(move |ev| {
-            q_clone.lock().unwrap().push_back(BgEvent::Serial(ev));
-            unsafe {
-                let _ = PostMessageW(Some(HWND(hwnd_raw as *mut _)), WM_APP_EVENT, WPARAM(0), LPARAM(0));
+            let should_post = {
+                q_clone.lock().unwrap().push_back(BgEvent::Serial(ev));
+                !ep_clone.swap(true, Ordering::AcqRel)
+            };
+            if should_post {
+                unsafe {
+                    let _ = PostMessageW(Some(HWND(hwnd_raw as *mut _)), WM_APP_EVENT, WPARAM(0), LPARAM(0));
+                }
             }
         }));
 
@@ -391,6 +402,7 @@ impl App {
             dark,
             serial,
             queue,
+            event_pending,
             view: ViewId::Live,
             nav_spring: Spring::new(0.0, 260.0, 22.0),
             view_enter: Spring::new(1.0, 220.0, 22.0),
@@ -416,9 +428,11 @@ impl App {
             fw_notes_rect: Rect::default(),
             fw_notes_scroll: 0.0,
             fw_notes_content_h: 0.0,
+            fw_notes_cache: Vec::new(),
             host_notes_rect: Rect::default(),
             host_notes_scroll: 0.0,
             host_notes_content_h: 0.0,
+            host_notes_cache: Vec::new(),
             bl_slider_rect: Rect::default(),
             dragging_bl: false,
             tgl_rot: Spring::new(0.0, 340.0, 26.0),
@@ -530,11 +544,11 @@ impl App {
 
     pub fn trigger_startup_update_check(&self) {
         let base = self.settings.update_base_url.clone();
-        self.spawn_bg(move |q, h| {
+        self.spawn_bg(move |q, ep, h| {
             // Let initial window frame and port quick scan complete first.
             thread::sleep(std::time::Duration::from_millis(1200));
             let r = updater::check_host_update(&base);
-            push_ev(&q, h, BgEvent::AppCheck(r, true));
+            push_ev(&q, &ep, h, BgEvent::AppCheck(r, true));
         });
     }
 
@@ -554,11 +568,12 @@ impl App {
         &mut self.fields.last_mut().unwrap().1
     }
 
-    fn spawn_bg<F: FnOnce(Arc<Mutex<VecDeque<BgEvent>>>, HWND) + Send + 'static>(&self, f: F) {
+    fn spawn_bg<F: FnOnce(Arc<Mutex<VecDeque<BgEvent>>>, Arc<AtomicBool>, HWND) + Send + 'static>(&self, f: F) {
         let q = self.queue.clone();
+        let ep = self.event_pending.clone();
         let hwnd_raw = self.hwnd.0 as isize;
         let _ = thread::Builder::new().stack_size(256 * 1024).spawn(move || {
-            f(q, HWND(hwnd_raw as *mut _));
+            f(q, ep, HWND(hwnd_raw as *mut _));
         });
     }
 
@@ -618,15 +633,14 @@ impl App {
         self.scanning_ports = true;
         self.scan_status.clear();
         let snap = self.ports.clone();
-        self.spawn_bg(move |q, h| {
+        self.spawn_bg(move |q, ep, h| {
             let found = SerialManager::quick_probe_ports(&snap);
-            push_ev(&q, h, BgEvent::ScanDone(found));
+            push_ev(&q, &ep, h, BgEvent::ScanDone(found));
         });
     }
 
-    pub fn needs_animation(&self) -> bool {
-        self.connected
-            || self.nav_spring.active()
+    pub fn timer_interval_ms(&self) -> Option<u32> {
+        let fast = self.nav_spring.active()
             || self.view_enter.active()
             || self.ota_seg.active()
             || self.modal_spring.active()
@@ -656,9 +670,22 @@ impl App {
             || self.y_max_s.active()
             || !self.toast_list.is_empty()
             || self.active_field.is_some()
-            || self.ota_busy
+            || (self.connected && self.view == ViewId::Live && !self.chart_paused)
             || self.host_busy
-            || self.scanning_ports
+            || self.scanning_ports;
+        if fast {
+            Some(16)
+        } else if self.connected || self.ota_busy {
+            // Only the subtle titlebar pulse dot animates on non-Live pages.
+            Some(120)
+        } else {
+            None
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn needs_animation(&self) -> bool {
+        self.timer_interval_ms().is_some()
     }
 
     pub fn step_animations(&mut self) -> bool {
@@ -714,8 +741,13 @@ impl App {
         active || !self.toast_list.is_empty()
     }
 
-    pub fn drain_events(&mut self) {
-        let drained: Vec<BgEvent> = self.queue.lock().unwrap().drain(..).collect();
+    pub fn drain_events(&mut self) -> bool {
+        let drained: Vec<BgEvent> = {
+            let mut q = self.queue.lock().unwrap();
+            self.event_pending.store(false, Ordering::Release);
+            q.drain(..).collect()
+        };
+        let mut need_paint = false;
         for ev in drained {
             match ev {
                 BgEvent::Serial(se) => match se {
@@ -725,8 +757,14 @@ impl App {
                         if !connected {
                             self.device_info = None;
                         }
+                        need_paint = true;
                     }
-                    SerialEvent::Live(s) => self.on_live(s),
+                    SerialEvent::Live(s) => {
+                        self.on_live(s);
+                        if self.view == ViewId::Live {
+                            need_paint = true;
+                        }
+                    }
                     SerialEvent::Raw(pkt) => {
                         if self.hide_stream && pkt.cmd == Some(0x82) {
                             continue;
@@ -742,41 +780,52 @@ impl App {
                         while self.raw_lines.len() > 200 {
                             self.raw_lines.pop_front();
                         }
+                        if self.view == ViewId::Console {
+                            need_paint = true;
+                        }
                     }
-                    SerialEvent::Log(msg) => self.push_toast(msg, 2),
+                    SerialEvent::Log(msg) => {
+                        self.push_toast(msg, 2);
+                        need_paint = true;
+                    }
                 },
                 BgEvent::Info(Ok(info)) => {
                     self.device_info = Some(info);
+                    need_paint = true;
                 }
-                BgEvent::Info(Err(e)) => self.push_toast(e, 2),
+                BgEvent::Info(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
                 BgEvent::Config(Ok(cfg), notify) => {
                     self.apply_cfg(cfg, false);
                     if notify {
                         self.cfg_status = ("已读取".into(), 1);
                     }
+                    need_paint = true;
                 }
-                BgEvent::Config(Err(e), _) => self.cfg_status = (e, 2),
+                BgEvent::Config(Err(e), _) => { self.cfg_status = (e, 2); need_paint = true; }
                 BgEvent::ConfigSaved(Ok(())) => {
                     self.cfg_dirty = false;
                     self.cfg_status = ("已保存".into(), 1);
                     self.push_toast("配置已保存", 1);
                     let ser = self.serial.clone();
-                    self.spawn_bg(move |q, h| {
+                    self.spawn_bg(move |q, ep, h| {
                         let r = ser
                             .send_command(protocol::cmd::CFG_GET, &[], 1500)
                             .and_then(|pl| protocol::decode_config(&pl));
-                        push_ev(&q, h, BgEvent::Config(r, false));
+                        push_ev(&q, &ep, h, BgEvent::Config(r, false));
                     });
+                    need_paint = true;
                 }
-                BgEvent::ConfigSaved(Err(e)) => self.cfg_status = (e, 2),
+                BgEvent::ConfigSaved(Err(e)) => { self.cfg_status = (e, 2); need_paint = true; }
                 BgEvent::LogInfo(Ok(info)) => {
                     *self.field_mut(FieldId::LogStart) = info.oldest_seq.to_string();
                     self.log_info = Some(info);
+                    need_paint = true;
                 }
-                BgEvent::LogInfo(Err(e)) => self.push_toast(e, 2),
+                BgEvent::LogInfo(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
                 BgEvent::LogProgress(loaded, total, pct) => {
                     self.log_progress = Some((loaded, total, pct));
                     self.log_status = format!("读取中 {pct}% ({loaded}/{total})");
+                    need_paint = true;
                 }
                 BgEvent::LogsDone(Ok(recs)) => {
                     let n = recs.len();
@@ -786,49 +835,60 @@ impl App {
                     self.hist_pan = 0.0;
                     self.log_progress = None;
                     self.log_status = format!("已加载 {n} 条");
+                    need_paint = true;
                 }
                 BgEvent::LogsDone(Err(e)) => {
                     self.log_progress = None;
                     self.log_status = e.clone();
                     self.push_toast(e, 2);
+                    need_paint = true;
                 }
                 BgEvent::LogsCleared(Ok(())) => {
                     self.hist_records.clear();
                     self.log_status = "已清空".into();
                     self.push_toast("历史记录已清空", 1);
                     self.trigger_log_info();
+                    need_paint = true;
                 }
                 BgEvent::LogsCleared(Err(e)) => {
                     self.log_status = e.clone();
                     self.push_toast(e, 2);
+                    need_paint = true;
                 }
                 BgEvent::EnergyReset(Ok(())) => {
                     self.stats = LiveStats::new();
                     self.push_toast("已清零统计", 1);
+                    need_paint = true;
                 }
-                BgEvent::EnergyReset(Err(e)) => self.push_toast(e, 2),
-                BgEvent::StreamSet(Ok(en)) => self.stream_on = en,
-                BgEvent::StreamSet(Err(e)) => self.push_toast(e, 2),
+                BgEvent::EnergyReset(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
+                BgEvent::StreamSet(Ok(en)) => { self.stream_on = en; need_paint = true; }
+                BgEvent::StreamSet(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
                 BgEvent::ManualResult(Ok((cmd, _code, msg))) => {
                     self.push_toast(format!("0x{cmd:02X} → {msg}"), 1);
+                    need_paint = true;
                 }
-                BgEvent::ManualResult(Err(e)) => self.push_toast(e, 2),
-                BgEvent::OtaProgress(stage, pct, speed, msg) => {
+                BgEvent::ManualResult(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
+                BgEvent::OtaProgress(stage, pct, speed, msg, ts_sec) => {
                     self.ota_stage = stage as i8;
                     self.ota_pct = pct;
                     self.ota_speed = speed;
                     self.ota_hint = msg.clone();
-                    self.append_ota_log(msg);
+                    self.append_ota_log_at(ts_sec, msg);
+                    if self.view == ViewId::Ota {
+                        need_paint = true;
+                    }
                 }
                 BgEvent::OtaDone(Ok(_)) => {
                     self.ota_busy = false;
                     self.ota_stage = 3;
                     self.push_toast("升级已提交，设备即将重启", 1);
+                    need_paint = true;
                 }
                 BgEvent::OtaDone(Err(e)) => {
                     self.ota_busy = false;
                     self.append_ota_log(format!("失败: {e}"));
                     self.push_toast(e, 2);
+                    need_paint = true;
                 }
                 BgEvent::FwCheck(Ok(res), silent) => {
                     self.fw_status = res.reason.clone();
@@ -844,15 +904,18 @@ impl App {
                         self.update_popup_spring.target = 1.0;
                     }
                     self.fw_notes_scroll = 0.0;
+                    self.fw_notes_cache = crate::richtext::parse_rich_notes(res.manifest.changelog.trim());
                     self.fw_check = Some(res);
+                    need_paint = true;
                 }
                 BgEvent::FwCheck(Err(e), silent) => {
                     if !silent {
                         self.fw_status = e.clone();
                         self.push_toast(e, 2);
+                        need_paint = true;
                     }
                 }
-                BgEvent::FwDlProgress(pct) => self.fw_dl_pct = Some(pct),
+                BgEvent::FwDlProgress(pct) => { self.fw_dl_pct = Some(pct); need_paint = true; }
                 BgEvent::FwDlDone(Ok(meta)) => {
                     self.fw_dl_pct = None;
                     if let Some(v) = &meta.version {
@@ -861,10 +924,12 @@ impl App {
                     self.ota_hint = "已下载并校验，点击「开始升级」".into();
                     self.ota_file = Some(meta);
                     self.push_toast("固件已就绪", 1);
+                    need_paint = true;
                 }
                 BgEvent::FwDlDone(Err(e)) => {
                     self.fw_dl_pct = None;
                     self.push_toast(e, 2);
+                    need_paint = true;
                 }
                 BgEvent::AppCheck(Ok(res), _silent) => {
                     self.host_status = if res.up_to_date {
@@ -894,17 +959,21 @@ impl App {
                         self.update_popup_spring.target = 1.0;
                     }
                     self.host_notes_scroll = 0.0;
+                    self.host_notes_cache = crate::richtext::parse_rich_notes(res.release_notes.trim());
                     self.host_check = Some(res);
+                    need_paint = true;
                 }
                 BgEvent::AppCheck(Err(e), silent) => {
                     if !silent {
                         self.host_status = e.clone();
                         self.push_toast(e, 2);
+                        need_paint = true;
                     }
                 }
                 BgEvent::AppDlProgress(pct, msg) => {
                     self.host_dl_pct = Some(pct);
                     self.host_status = msg;
+                    need_paint = true;
                 }
                 BgEvent::AppDlDone(Ok(path)) => {
                     self.host_busy = false;
@@ -912,12 +981,14 @@ impl App {
                     self.host_staged = Some(path);
                     self.host_status = "更新已就绪，点击「重启生效」".into();
                     self.push_toast("更新已就绪", 1);
+                    need_paint = true;
                 }
                 BgEvent::AppDlDone(Err(e)) => {
                     self.host_busy = false;
                     self.host_dl_pct = None;
                     self.host_status = e.clone();
                     self.push_toast(e, 2);
+                    need_paint = true;
                 }
                 BgEvent::ScanDone(found) => {
                     self.scanning_ports = false;
@@ -942,9 +1013,11 @@ impl App {
                         let (ref first_path, ref first_fw) = found[0];
                         self.scan_status = format!("已预选 {first_path}（{first_fw}）");
                     }
+                    need_paint = true;
                 }
             }
         }
+        need_paint
     }
 
     fn on_live(&mut self, s: LiveSample) {
@@ -1046,10 +1119,11 @@ impl App {
     }
 
     fn append_ota_log(&mut self, msg: String) {
-        let sec = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_secs() % 86400)
-            .unwrap_or(0);
+        self.append_ota_log_at(unix_secs_now(), msg);
+    }
+
+    fn append_ota_log_at(&mut self, ts_sec: u64, msg: String) {
+        let sec = ts_sec % 86400;
         let (h, m, s) = (sec / 3600, (sec % 3600) / 60, sec % 60);
         self.ota_logs.push(format!("[{h:02}:{m:02}:{s:02}] {msg}"));
         if self.ota_logs.len() > 80 {
@@ -1198,16 +1272,16 @@ impl App {
                         let ser = self.serial.clone();
                         let auto = self.settings.auto_check_updates;
                         let base = self.settings.update_base_url.clone();
-                        self.spawn_bg(move |q, h| {
+                        self.spawn_bg(move |q, ep, h| {
                             let info_r = ser
                                 .send_command(protocol::cmd::GET_INFO, &[], 1500)
                                 .and_then(|pl| protocol::decode_info(&pl));
                             let dev_opt = info_r.as_ref().ok().cloned();
-                            push_ev(&q, h, BgEvent::Info(info_r));
+                            push_ev(&q, &ep, h, BgEvent::Info(info_r));
                             let cfg_r = ser
                                 .send_command(protocol::cmd::CFG_GET, &[], 1500)
                                 .and_then(|pl| protocol::decode_config(&pl));
-                            push_ev(&q, h, BgEvent::Config(cfg_r, false));
+                            push_ev(&q, &ep, h, BgEvent::Config(cfg_r, false));
                             let _ = ser.send_command(protocol::cmd::STREAM_CTRL, &[1], 1500);
                             if auto {
                                 let fw_r = ota::check_firmware_update(
@@ -1215,7 +1289,7 @@ impl App {
                                     updater::SHELL_VERSION,
                                     &base,
                                 );
-                                push_ev(&q, h, BgEvent::FwCheck(fw_r, true));
+                                push_ev(&q, &ep, h, BgEvent::FwCheck(fw_r, true));
                             }
                         });
                     }
@@ -1226,7 +1300,7 @@ impl App {
                 if !self.connected { return; }
                 let next = !self.stream_on;
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser
                         .send_command(protocol::cmd::STREAM_CTRL, &[u8::from(next)], 1500)
                         .and_then(|pl| {
@@ -1236,13 +1310,13 @@ impl App {
                                 Err("切换推流失败".into())
                             }
                         });
-                    push_ev(&q, h, BgEvent::StreamSet(r));
+                    push_ev(&q, &ep, h, BgEvent::StreamSet(r));
                 });
             }
             Action::EnergyReset => {
                 if !self.connected { return; }
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser
                         .send_command(protocol::cmd::ENERGY_RESET, &[], 1500)
                         .and_then(|pl| {
@@ -1252,7 +1326,7 @@ impl App {
                                 Err("清零失败".into())
                             }
                         });
-                    push_ev(&q, h, BgEvent::EnergyReset(r));
+                    push_ev(&q, &ep, h, BgEvent::EnergyReset(r));
                 });
             }
             Action::ToggleCh(i) => {
@@ -1286,7 +1360,7 @@ impl App {
                 self.log_progress = Some((0, total as usize, 0));
                 self.log_status = "读取中...".into();
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let mut recs = Vec::with_capacity((total as usize).min(4096));
                     let mut cursor = start;
                     let target = total as usize;
@@ -1305,7 +1379,7 @@ impl App {
                                 cursor = d.records.last().unwrap().seq.saturating_add(1);
                                 recs.extend(d.records);
                                 let pct = ((recs.len() as f32 / target.max(1) as f32) * 100.0).round() as u8;
-                                push_ev(&q, h, BgEvent::LogProgress(recs.len(), target, pct));
+                                push_ev(&q, &ep, h, BgEvent::LogProgress(recs.len(), target, pct));
                                 if d.count < batch {
                                     break;
                                 }
@@ -1316,7 +1390,7 @@ impl App {
                             }
                         }
                     }
-                    push_ev(&q, h, BgEvent::LogsDone(match err { Some(e) => Err(e), None => Ok(recs) }));
+                    push_ev(&q, &ep, h, BgEvent::LogsDone(match err { Some(e) => Err(e), None => Ok(recs) }));
                 });
             }
             Action::LogClearOpen => {
@@ -1334,7 +1408,7 @@ impl App {
                 self.modal_spring.target = 0.0;
                 self.log_status = "正在清空（约 10~30 秒，请勿断开）...".into();
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser
                         .send_command(protocol::cmd::LOG_CLEAR, &[], 35_000)
                         .and_then(|pl| {
@@ -1344,17 +1418,17 @@ impl App {
                                 Err("清空失败".into())
                             }
                         });
-                    push_ev(&q, h, BgEvent::LogsCleared(r));
+                    push_ev(&q, &ep, h, BgEvent::LogsCleared(r));
                 });
             }
             Action::CfgRead => {
                 if !self.connected { return; }
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser
                         .send_command(protocol::cmd::CFG_GET, &[], 1500)
                         .and_then(|pl| protocol::decode_config(&pl));
-                    push_ev(&q, h, BgEvent::Config(r, true));
+                    push_ev(&q, &ep, h, BgEvent::Config(r, true));
                 });
             }
             Action::CfgDefaults => self.apply_cfg(default_config(), true),
@@ -1363,7 +1437,7 @@ impl App {
                 let cfg = self.read_cfg_from_fields();
                 let encoded = protocol::encode_config(&cfg);
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser
                         .send_command(protocol::cmd::CFG_SET, &encoded, 3000)
                         .and_then(|pl| {
@@ -1373,7 +1447,7 @@ impl App {
                                 Err("保存失败".into())
                             }
                         });
-                    push_ev(&q, h, BgEvent::ConfigSaved(r));
+                    push_ev(&q, &ep, h, BgEvent::ConfigSaved(r));
                 });
             }
             Action::CfgToggleRot => {
@@ -1476,9 +1550,9 @@ impl App {
                 self.fw_status = "检查中...".into();
                 let dev = self.device_info.clone();
                 let base = self.settings.update_base_url.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ota::check_firmware_update(dev.as_ref(), updater::SHELL_VERSION, &base);
-                    push_ev(&q, h, BgEvent::FwCheck(r, false));
+                    push_ev(&q, &ep, h, BgEvent::FwCheck(r, false));
                 });
             }
             Action::FwDownload => {
@@ -1487,12 +1561,13 @@ impl App {
                 let base = self.settings.update_base_url.clone();
                 let cache = updater::app_data_dir().join("firmware-cache");
                 self.fw_dl_pct = Some(0);
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let q2 = q.clone();
+                    let ep2 = ep.clone();
                     let r = ota::download_and_verify_firmware(&manifest, cache, &base, |pct| {
-                        push_ev(&q2, h, BgEvent::FwDlProgress(pct));
+                        push_ev(&q2, &ep2, h, BgEvent::FwDlProgress(pct));
                     });
-                    push_ev(&q, h, BgEvent::FwDlDone(r));
+                    push_ev(&q, &ep, h, BgEvent::FwDlDone(r));
                 });
             }
             // Handled outside HOST.borrow_mut() in main.rs so ShellExecuteW / FileOpenDialog
@@ -1508,21 +1583,23 @@ impl App {
                 self.ota_busy = true;
                 self.ota_stage = 0;
                 self.ota_pct = 0;
-                self.spawn_bg(move |q, h| {
+                self.ota_logs.clear();
+                self.spawn_bg(move |q, ep, h| {
                     let q2 = q.clone();
+                    let ep2 = ep.clone();
                     let r = ota::run_ota_update(&ser, &path, &ver, |stage, pct, spd, msg| {
-                        push_ev(&q2, h, BgEvent::OtaProgress(stage, pct, spd, msg));
+                        push_ev(&q2, &ep2, h, BgEvent::OtaProgress(stage, pct, spd, msg, unix_secs_now()));
                     });
-                    push_ev(&q, h, BgEvent::OtaDone(r));
+                    push_ev(&q, &ep, h, BgEvent::OtaDone(r));
                 });
             }
             Action::AppCheck => {
                 self.host_status = "检查中...".into();
                 self.host_staged = None;
                 let base = self.settings.update_base_url.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = updater::check_host_update(&base);
-                    push_ev(&q, h, BgEvent::AppCheck(r, false));
+                    push_ev(&q, &ep, h, BgEvent::AppCheck(r, false));
                 });
             }
             Action::AppAction => {
@@ -1548,12 +1625,13 @@ impl App {
                 if self.host_busy { return; }
                 self.host_busy = true;
                 let base = self.settings.update_base_url.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let q2 = q.clone();
+                    let ep2 = ep.clone();
                     let r = updater::apply_shell_update(&shell, &base, |pct, msg| {
-                        push_ev(&q2, h, BgEvent::AppDlProgress(pct, msg));
+                        push_ev(&q2, &ep2, h, BgEvent::AppDlProgress(pct, msg));
                     });
-                    push_ev(&q, h, BgEvent::AppDlDone(r));
+                    push_ev(&q, &ep, h, BgEvent::AppDlDone(r));
                 });
             }
             Action::ToggleAutoCheck => {
@@ -1618,12 +1696,12 @@ impl App {
                     }
                 }
                 let ser = self.serial.clone();
-                self.spawn_bg(move |q, h| {
+                self.spawn_bg(move |q, ep, h| {
                     let r = ser.send_command(cmd, &pl, 3000).map(|rsp| {
                         let code = rsp.first().copied().unwrap_or(0xFF);
                         (cmd, code, protocol::status_name(code).to_string())
                     });
-                    push_ev(&q, h, BgEvent::ManualResult(r));
+                    push_ev(&q, &ep, h, BgEvent::ManualResult(r));
                 });
             }
             Action::FocusField(fid) => {
@@ -1636,11 +1714,11 @@ impl App {
     fn trigger_log_info(&self) {
         if !self.connected { return; }
         let ser = self.serial.clone();
-        self.spawn_bg(move |q, h| {
+        self.spawn_bg(move |q, ep, h| {
             let r = ser
                 .send_command(protocol::cmd::LOG_INFO, &[], 1500)
                 .and_then(|pl| protocol::decode_log_info(&pl));
-            push_ev(&q, h, BgEvent::LogInfo(r));
+            push_ev(&q, &ep, h, BgEvent::LogInfo(r));
         });
     }
 }
@@ -1664,10 +1742,22 @@ pub fn apply_dwm_chrome_hwnd(hwnd: HWND, dark: bool) {
     }
 }
 
-fn push_ev(q: &Arc<Mutex<VecDeque<BgEvent>>>, hwnd: HWND, ev: BgEvent) {
-    q.lock().unwrap().push_back(ev);
-    unsafe {
-        let _ = PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0));
+fn unix_secs_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn push_ev(q: &Arc<Mutex<VecDeque<BgEvent>>>, pending: &Arc<AtomicBool>, hwnd: HWND, ev: BgEvent) {
+    let should_post = {
+        q.lock().unwrap().push_back(ev);
+        !pending.swap(true, Ordering::AcqRel)
+    };
+    if should_post {
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0));
+        }
     }
 }
 

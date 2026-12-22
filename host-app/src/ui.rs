@@ -1321,13 +1321,8 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let ch = area.y + area.h - cy;
     if app.ota_pane == 0 {
         // Remote firmware card
-        let fw_notes = app
-            .fw_check
-            .as_ref()
-            .map(|c| c.manifest.changelog.trim())
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        let c1_h = if fw_notes.is_some() { 226.0 } else { 88.0 };
+        let has_fw_notes = !app.fw_notes_cache.is_empty();
+        let c1_h = if has_fw_notes { 226.0 } else { 88.0 };
         let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
         g.text("在线固件", Rect::new(c1.x + 16.0, c1.y + 12.0, 120.0, 22.0), 13.0, 2, false, 0, t.text);
@@ -1344,12 +1339,12 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         }
         let status_w = (bx - (c1.x + 16.0) - 14.0).max(120.0);
         g.text(&app.fw_status, Rect::new(c1.x + 16.0, c1.y + 42.0, status_w, 24.0), 11.5, 0, false, 0, t.text_muted);
-        if let Some(notes) = fw_notes {
+        if !app.fw_notes_cache.is_empty() {
             let nr = Rect::new(c1.x + 16.0, c1.y + 78.0, c1.w - 32.0, 132.0);
             app.fw_notes_rect = nr;
             g.fill_round(nr, 8.0, t.bg_log);
             g.stroke_round(nr.inset(0.5), 8.0, t.border, 1.0);
-            let total_h = crate::richtext::render_rich_notes(g, t, nr, &notes, app.fw_notes_scroll);
+            let total_h = crate::richtext::render_rich_blocks(g, t, nr, &app.fw_notes_cache, app.fw_notes_scroll);
             app.fw_notes_content_h = total_h;
             let max_s = (total_h - nr.h).max(0.0);
             if app.fw_notes_scroll > max_s {
@@ -1425,13 +1420,8 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         g.pop_clip();
     } else {
         // Host App Updater pane
-        let host_notes = app
-            .host_check
-            .as_ref()
-            .map(|c| c.release_notes.trim())
-            .filter(|s| !s.is_empty())
-            .map(str::to_string);
-        let c1_h = if host_notes.is_some() { 340.0 } else { 134.0 };
+        let has_host_notes = !app.host_notes_cache.is_empty();
+        let c1_h = if has_host_notes { 340.0 } else { 134.0 };
         let c1 = Rect::new(area.x, cy, area.w, c1_h);
         g.draw_card(c1, 11.0, t);
         g.text(&format!("FF-PowerMeter v{}", updater::SHELL_VERSION), Rect::new(c1.x + 16.0, c1.y + 14.0, 220.0, 24.0), 14.5, 3, true, 0, t.text);
@@ -1461,13 +1451,13 @@ fn draw_ota(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         if let Some(pct) = app.host_dl_pct {
             g.fill_round(Rect::new(pb.x, pb.y, pb.w * pct as f32 / 100.0, 8.0), 4.0, t.accent);
         }
-        if let Some(notes) = host_notes {
+        if !app.host_notes_cache.is_empty() {
             g.text("更新说明", Rect::new(c1.x + 16.0, c1.y + 108.0, 120.0, 18.0), 11.5, 2, false, 0, t.text_muted);
             let nr = Rect::new(c1.x + 16.0, c1.y + 130.0, c1.w - 32.0, 194.0);
             app.host_notes_rect = nr;
             g.fill_round(nr, 8.0, t.bg_log);
             g.stroke_round(nr.inset(0.5), 8.0, t.border, 1.0);
-            let total_h = crate::richtext::render_rich_notes(g, t, nr, &notes, app.host_notes_scroll);
+            let total_h = crate::richtext::render_rich_blocks(g, t, nr, &app.host_notes_cache, app.host_notes_scroll);
             app.host_notes_content_h = total_h;
             let max_s = (total_h - nr.h).max(0.0);
             if app.host_notes_scroll > max_s {

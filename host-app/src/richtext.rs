@@ -579,6 +579,7 @@ fn parse_markdown(input: &str) -> Vec<Block> {
 
 /// Renders rich HTML/Markdown blocks inside `viewport` with clipping and scroll offset.
 /// Returns total content height so the caller can clamp mouse-wheel scrolling.
+#[allow(dead_code)]
 pub fn render_rich_notes(
     g: &mut Gfx,
     t: &Theme,
@@ -587,6 +588,18 @@ pub fn render_rich_notes(
     scroll: f32,
 ) -> f32 {
     let blocks = parse_rich_notes(raw);
+    render_rich_blocks(g, t, viewport, &blocks, scroll)
+}
+
+/// Renders pre-parsed rich blocks inside `viewport` without re-parsing on every frame.
+/// Returns total content height so the caller can clamp mouse-wheel scrolling.
+pub fn render_rich_blocks(
+    g: &mut Gfx,
+    t: &Theme,
+    viewport: Rect,
+    blocks: &[Block],
+    scroll: f32,
+) -> f32 {
     if blocks.is_empty() {
         return 0.0;
     }

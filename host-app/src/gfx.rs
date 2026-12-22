@@ -298,6 +298,7 @@ pub struct Gfx {
     hwnd_rt: Option<ID2D1HwndRenderTarget>,
     pub rt: Option<ID2D1RenderTarget>,
     brush: Option<ID2D1SolidColorBrush>,
+    rich_brushes: [Option<ID2D1SolidColorBrush>; 4],
     round_stroke: Option<ID2D1StrokeStyle>,
     formats: HashMap<FontKey, IDWriteTextFormat>,
     blur_cache: Option<(u64, ID2D1Bitmap)>,
@@ -332,6 +333,7 @@ impl Gfx {
             hwnd_rt: None,
             rt: None,
             brush: None,
+            rich_brushes: [None, None, None, None],
             round_stroke,
             formats: HashMap::new(),
             blur_cache: None,
@@ -394,6 +396,12 @@ impl Gfx {
             }
             let base: ID2D1RenderTarget = rt.cast().unwrap();
             self.brush = unsafe { base.CreateSolidColorBrush(&Rgba::hex(0xFFFFFF, 1.0).to_d2d(), None) }.ok();
+            self.rich_brushes = [
+                unsafe { base.CreateSolidColorBrush(&Rgba::hex(0xFFFFFF, 1.0).to_d2d(), None) }.ok(),
+                unsafe { base.CreateSolidColorBrush(&Rgba::hex(0xFFFFFF, 1.0).to_d2d(), None) }.ok(),
+                unsafe { base.CreateSolidColorBrush(&Rgba::hex(0xFFFFFF, 1.0).to_d2d(), None) }.ok(),
+                unsafe { base.CreateSolidColorBrush(&Rgba::hex(0xFFFFFF, 1.0).to_d2d(), None) }.ok(),
+            ];
             self.hwnd_rt = Some(rt);
             self.rt = Some(base);
             self.blur_cache = None;
@@ -621,6 +629,7 @@ impl Gfx {
                 self.hwnd_rt = None;
                 self.rt = None;
                 self.brush = None;
+                self.rich_brushes = [None, None, None, None];
                 self.blur_cache = None;
             }
         }
@@ -980,10 +989,16 @@ impl Gfx {
             return size * 1.4;
         };
 
-        let base_brush = unsafe { rt.CreateSolidColorBrush(&base_color.to_d2d(), None) }.ok();
-        let bold_brush = unsafe { rt.CreateSolidColorBrush(&t.text.to_d2d(), None) }.ok();
-        let code_brush = unsafe { rt.CreateSolidColorBrush(&t.accent.lerp(t.text, 0.35).to_d2d(), None) }.ok();
-        let link_brush = unsafe { rt.CreateSolidColorBrush(&t.accent.to_d2d(), None) }.ok();
+        let base_brush = self.rich_brushes[0].clone();
+        let bold_brush = self.rich_brushes[1].clone();
+        let code_brush = self.rich_brushes[2].clone();
+        let link_brush = self.rich_brushes[3].clone();
+        unsafe {
+            if let Some(b) = &base_brush { b.SetColor(&base_color.to_d2d()); }
+            if let Some(b) = &bold_brush { b.SetColor(&t.text.to_d2d()); }
+            if let Some(b) = &code_brush { b.SetColor(&t.accent.lerp(t.text, 0.35).to_d2d()); }
+            if let Some(b) = &link_brush { b.SetColor(&t.accent.to_d2d()); }
+        }
 
         unsafe {
             for (range, style) in &ranges {
