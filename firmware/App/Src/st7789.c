@@ -14,19 +14,29 @@
 #define RES_LOW()  (LCD_RES_PORT->BRR = LCD_RES_PIN)
 #define RES_HIGH() (LCD_RES_PORT->BSRR = LCD_RES_PIN)
 
-static void spi_tx_byte(uint8_t b) {
-  for (uint8_t m = 0x80U; m != 0U; m >>= 1U) {
-    GPIOA->BSRR = (b & m)
-                      ? ((uint32_t)LCD_SDA_PIN | ((uint32_t)LCD_SCL_PIN << 16U))
-                      : (((uint32_t)LCD_SDA_PIN | (uint32_t)LCD_SCL_PIN) << 16U);
-    __NOP();
-    GPIOA->BSRR = LCD_SCL_PIN;
-    __NOP();
-  }
+#define SPI_BIT(b, mask)                                                       \
+  do {                                                                         \
+    GPIOA->BSRR = ((b) & (mask))                                               \
+                      ? ((uint32_t)LCD_SDA_PIN | ((uint32_t)LCD_SCL_PIN << 16U)) \
+                      : (((uint32_t)LCD_SDA_PIN | (uint32_t)LCD_SCL_PIN) << 16U); \
+    __NOP();                                                                   \
+    GPIOA->BSRR = LCD_SCL_PIN;                                                 \
+    __NOP();                                                                   \
+  } while (0)
+
+static inline void spi_tx_byte(uint8_t b) {
+  SPI_BIT(b, 0x80U);
+  SPI_BIT(b, 0x40U);
+  SPI_BIT(b, 0x20U);
+  SPI_BIT(b, 0x10U);
+  SPI_BIT(b, 0x08U);
+  SPI_BIT(b, 0x04U);
+  SPI_BIT(b, 0x02U);
+  SPI_BIT(b, 0x01U);
   GPIOA->BRR = LCD_SCL_PIN;
 }
 
-static void spi_tx_u16(uint16_t c) {
+static inline void spi_tx_u16(uint16_t c) {
   spi_tx_byte((uint8_t)(c >> 8U));
   spi_tx_byte((uint8_t)(c & 0xFFU));
 }
