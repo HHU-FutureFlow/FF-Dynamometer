@@ -343,10 +343,6 @@ typedef struct {
   char        toast_buf[12];
   uint16_t    toast_x;
   uint16_t    toast_w;
-
-  /* Subtle corner bracket accent pop on MAIN/STATS */
-  int32_t ret_len_q8;
-  int16_t ret_prev_len;
 } UiAnim_t;
 
 static UiAnim_t g_anim;
@@ -391,7 +387,6 @@ void ui_frme_set_anim_cfg(uint8_t ui_anim_flags, uint8_t anim_speed) {
   }
   if (!anim_enabled(UI_ANIM_DIS_CHROME)) {
     g_anim.unfold_q8 = ASTRA_Q8(152);
-    g_anim.ret_len_q8 = ASTRA_Q8(7);
   }
   if (!anim_enabled(UI_ANIM_DIS_SLIDE)) {
     g_anim.sub_y_q8 = 0;
@@ -765,24 +760,6 @@ static void draw_center_divider_step(uint16_t y, uint16_t col) {
   }
 }
 
-/* Draw crisp Astra corner brackets around a rectangle (Tile selector motif) */
-static void draw_corner_brackets(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                                 uint8_t len, uint16_t col) {
-  if (len == 0U) return;
-  /* Top-left */
-  st7789_fill_rect(x, y, len, 1U, col);
-  st7789_fill_rect(x, y, 1U, len, col);
-  /* Top-right */
-  st7789_fill_rect((uint16_t)(x + w - len), y, len, 1U, col);
-  st7789_fill_rect((uint16_t)(x + w - 1U), y, 1U, len, col);
-  /* Bottom-left */
-  st7789_fill_rect(x, (uint16_t)(y + h - 1U), len, 1U, col);
-  st7789_fill_rect(x, (uint16_t)(y + h - len), 1U, len, col);
-  /* Bottom-right */
-  st7789_fill_rect((uint16_t)(x + w - len), (uint16_t)(y + h - 1U), len, 1U, col);
-  st7789_fill_rect((uint16_t)(x + w - 1U), (uint16_t)(y + h - len), 1U, len, col);
-}
-
 /* Draw floating Astra popInfo() toast pill clipped to y >= 0 */
 static void draw_toast_pill(uint16_t x, int16_t y, uint16_t w, uint16_t h,
                             uint16_t border, const char *txt) {
@@ -987,7 +964,6 @@ void ui_frme_invalidate(void) {
   g_anim.set_scr_prev_h = -1;
   g_anim.set_bl_prev_px = -1;
   g_anim.unfold_prev_hw = -1;
-  g_anim.ret_prev_len = -1;
 }
 
 void ui_frme_init(void) {
@@ -1017,15 +993,10 @@ static void draw_main_chrome(void) {
   if (anim_enabled(UI_ANIM_DIS_CHROME)) {
     g_anim.unfold_q8 = 0;
     g_anim.unfold_prev_hw = 0;
-    g_anim.ret_len_q8 = ASTRA_Q8(0);
-    g_anim.ret_prev_len = 0;
   } else {
     g_anim.unfold_q8 = ASTRA_Q8(152);
     g_anim.unfold_prev_hw = 152;
-    g_anim.ret_len_q8 = ASTRA_Q8(7);
-    g_anim.ret_prev_len = 7;
     st7789_fill_rect(8U, 130U, 304U, 1U, COLOR_TILE_EDGE);
-    draw_corner_brackets(249U, 2U, 66U, 118U, 7U, COLOR_CYAN);
   }
   st7789_fill_rect(78U, 135U, 1U, 30U, COLOR_TILE_EDGE);
   st7789_fill_rect(198U, 135U, 1U, 30U, COLOR_TILE_EDGE);
@@ -1305,15 +1276,10 @@ static void draw_stats_chrome(void) {
   if (anim_enabled(UI_ANIM_DIS_CHROME)) {
     g_anim.unfold_q8 = 0;
     g_anim.unfold_prev_hw = 0;
-    g_anim.ret_len_q8 = 0;
-    g_anim.ret_prev_len = 0;
   } else {
     g_anim.unfold_q8 = ASTRA_Q8(152);
     g_anim.unfold_prev_hw = 152;
-    g_anim.ret_len_q8 = ASTRA_Q8(7);
-    g_anim.ret_prev_len = 7;
     st7789_fill_rect(8U, 27U, 304U, 1U, COLOR_TILE_EDGE);
-    draw_corner_brackets(6U, 29U, 308U, 91U, 7U, COLOR_CYAN);
   }
 
   draw_stat_card_chrome(8U, 31U, "V MAX", COLOR_ORANGE);
@@ -1490,14 +1456,6 @@ static inline uint32_t wave_ring_at(const WaveRing_t *ring, uint8_t logical_idx,
 static void draw_wave_chrome(void) {
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_draw_round_rect(8U, 28U, 304U, 118U, 6U, COLOR_TILE_EDGE, COLOR_BLACK);
-  if (anim_enabled(UI_ANIM_DIS_CHROME)) {
-    g_anim.ret_len_q8 = 0;
-    g_anim.ret_prev_len = 0;
-  } else {
-    g_anim.ret_len_q8 = ASTRA_Q8(7);
-    g_anim.ret_prev_len = 7;
-    draw_corner_brackets(6U, 26U, 308U, 122U, 7U, COLOR_CYAN);
-  }
   draw_page_pips_at(8U, 159U, (int16_t)astra_round_q8(g_anim.pip_x_q8),
                     (int16_t)astra_round_q8(g_anim.pip_w_q8));
   g_anim.pip_prev_x = (int16_t)astra_round_q8(g_anim.pip_x_q8);
@@ -2117,11 +2075,6 @@ bool ui_frme_anim_active(void) {
       if (g_anim.vp_px_q8 != vp_trg) return true;
     }
     if (g_anim.sub_y_q8 != 0 || g_anim.sub_line_hw_q8 != 0) return true;
-    if (g_anim.ret_len_q8 != ASTRA_Q8(7)) return true;
-  } else if (g_active_page == UI_PAGE_STATS) {
-    if (g_anim.ret_len_q8 != ASTRA_Q8(7)) return true;
-  } else if (g_active_page == UI_PAGE_WAVE) {
-    if (g_anim.ret_len_q8 != ASTRA_Q8(7)) return true;
   } else if (g_active_page == UI_PAGE_SET) {
     if (g_anim.set_unfold_row < UI_SET_COUNT) return true;
     if (g_prev_set_item < UI_SET_COUNT) {
@@ -2150,14 +2103,6 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
   if (g_active_page == UI_PAGE_MAIN) {
     draw_center_divider_step(130U, COLOR_TILE_EDGE);
 
-    /* Subtle cyan corner bracket unfold on status tiles column */
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
-    int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
-    if (rlen != g_anim.ret_prev_len && rlen > 0) {
-      draw_corner_brackets(249U, 2U, 66U, 118U, (uint8_t)rlen, COLOR_CYAN);
-      g_anim.ret_prev_len = rlen;
-    }
-
     if (g_prev_vp <= 100U) {
       draw_main_vp_bar_anim(g_prev_vp, false);
     }
@@ -2176,20 +2121,8 @@ void ui_frme_anim_tick(const MeterSnapshot_t *snap, const DeviceConfig_t *cfg,
     }
   } else if (g_active_page == UI_PAGE_STATS) {
     draw_center_divider_step(27U, COLOR_TILE_EDGE);
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
-    int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
-    if (rlen != g_anim.ret_prev_len && rlen > 0) {
-      draw_corner_brackets(6U, 29U, 308U, 91U, (uint8_t)rlen, COLOR_CYAN);
-      g_anim.ret_prev_len = rlen;
-    }
   } else if (g_active_page == UI_PAGE_WAVE) {
     g_anim.unfold_q8 = ASTRA_Q8(152);
-    (void)astra_ease_step(&g_anim.ret_len_q8, ASTRA_Q8(7), anim_gain(ASTRA_GAIN_MED));
-    int16_t rlen = (int16_t)astra_round_q8(g_anim.ret_len_q8);
-    if (rlen != g_anim.ret_prev_len && rlen > 0) {
-      draw_corner_brackets(6U, 26U, 308U, 122U, (uint8_t)rlen, COLOR_CYAN);
-      g_anim.ret_prev_len = rlen;
-    }
   } else if (g_active_page == UI_PAGE_SET) {
     draw_center_divider_step(27U, COLOR_TILE_EDGE);
 

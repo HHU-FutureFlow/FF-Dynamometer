@@ -1243,7 +1243,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let ui_items = [
         ("切页百叶擦除 (Wipe)", app.tgl_ui_wipe.value, Action::CfgToggleUiWipe, 451u32),
         ("弹性页码指示 (Pips)", app.tgl_ui_pips.value, Action::CfgToggleUiPips, 452),
-        ("分隔线与角标 (Chrome)", app.tgl_ui_chrome.value, Action::CfgToggleUiChrome, 453),
+        ("分隔线展开 (Chrome)", app.tgl_ui_chrome.value, Action::CfgToggleUiChrome, 453),
         ("平滑进度条 (Bars)", app.tgl_ui_bars.value, Action::CfgToggleUiBars, 454),
         ("副信息滑入 (Slide)", app.tgl_ui_slide.value, Action::CfgToggleUiSlide, 455),
         ("菜单滑动高亮 (List)", app.tgl_ui_list.value, Action::CfgToggleUiList, 456),

@@ -54,7 +54,7 @@
 #define UI_ANIM_DIS_ALL        (1U << 0) /* Master disable for UI animations */
 #define UI_ANIM_DIS_WIPE       (1U << 1) /* Page transition shutter wipe */
 #define UI_ANIM_DIS_PIPS       (1U << 2) /* Elastic sliding page indicator */
-#define UI_ANIM_DIS_CHROME     (1U << 3) /* Divider unfold & corner brackets */
+#define UI_ANIM_DIS_CHROME     (1U << 3) /* Divider unfold */
 #define UI_ANIM_DIS_BARS       (1U << 4) /* Smooth VP & backlight bars */
 #define UI_ANIM_DIS_SLIDE      (1U << 5) /* Main sub-item text slide-up */
 #define UI_ANIM_DIS_LIST       (1U << 6) /* Setup sliding selector & scrollbar */
