@@ -1204,11 +1204,16 @@ impl Gfx {
                     self.draw_line(cx + ca * h * 0.6, cy + sa * h * 0.6, cx + ca * h * 0.85, cy + sa * h * 0.85, c, w);
                 }
             }
-            Icon::Min => self.draw_line(cx - h * 0.55, cy, cx + h * 0.55, cy, c, w),
-            Icon::Max => self.stroke_round(Rect::new(cx - h * 0.52, cy - h * 0.52, s * 0.52, s * 0.52), 1.5, c, w),
+            Icon::Min => self.draw_line(cx - h * 0.92, cy, cx + h * 0.92, cy, c, w),
+            Icon::Max => {
+                let side = s * 0.86;
+                let r = (side * 0.12).min(1.5);
+                self.stroke_round(Rect::new(cx - side * 0.5, cy - side * 0.5, side, side), r, c, w);
+            }
             Icon::Close => {
-                self.draw_line(cx - h * 0.5, cy - h * 0.5, cx + h * 0.5, cy + h * 0.5, c, w);
-                self.draw_line(cx + h * 0.5, cy - h * 0.5, cx - h * 0.5, cy + h * 0.5, c, w);
+                let d = h * 0.86;
+                self.draw_line(cx - d, cy - d, cx + d, cy + d, c, w);
+                self.draw_line(cx + d, cy - d, cx - d, cy + d, c, w);
             }
             Icon::Chevron => {
                 let pts = [
