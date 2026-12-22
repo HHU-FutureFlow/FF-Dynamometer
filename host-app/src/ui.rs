@@ -345,24 +345,15 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
     );
     push_hit(app, conn_r, Action::ToggleConnect, 102);
 
-    // Unified status capsule right beside the connection pill (clickable to reopen connect modal)
-    let chip_hov = app.hover_key == 103;
+    // Read-only status capsule right beside the connection pill (在线 / 离线)
     if app.connected {
         g.fill_round(chip_r.inset(-2.0), 18.0, t.ok.with_a(0.09));
-    } else if chip_hov {
-        g.fill_round(chip_r.inset(-2.0), 18.0, t.accent.with_a(0.11));
     }
-    g.fill_round(chip_r, 16.0, if chip_hov && !app.connected { t.bg_hover } else { t.bg_surface });
+    g.fill_round(chip_r, 16.0, t.bg_surface);
     g.stroke_round(
         chip_r.inset(0.5),
         16.0,
-        if app.connected {
-            t.ok.with_a(0.45)
-        } else if chip_hov {
-            t.accent.with_a(0.55)
-        } else {
-            t.border_strong
-        },
+        if app.connected { t.ok.with_a(0.45) } else { t.border_strong },
         1.25,
     );
     if app.connected {
@@ -370,19 +361,18 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
         g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 4.8 + pulse * 2.4, t.ok.with_a(0.18 + pulse * 0.12));
         g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 3.4, t.ok);
     } else {
-        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 4.8, if chip_hov { t.accent_soft } else { t.bg_surface_2 });
-        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 3.2, if chip_hov { t.accent } else { t.text_dim });
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 4.8, t.bg_surface_2);
+        g.fill_circle(chip_r.x + 15.0, chip_r.y + 16.0, 3.2, t.text_dim);
     }
     g.text(
-        if app.connected { &app.port_label } else { "离线" },
+        if app.connected { "在线" } else { "离线" },
         Rect::new(chip_r.x + 24.0, chip_r.y, chip_r.w - 34.0, chip_r.h),
         11.5,
         2,
-        app.connected,
+        false,
         1,
-        if app.connected { t.ok } else if chip_hov { t.accent } else { t.text_muted },
+        if app.connected { t.ok } else { t.text_muted },
     );
-    push_hit(app, chip_r, Action::OpenConnectModal, 103);
 
     // Native-style window controls
     let ctrls = [
@@ -396,8 +386,12 @@ fn draw_titlebar(app: &mut App, g: &mut Gfx, t: &Theme, w: f32) {
         if hov {
             g.fill_rect(r, if is_close { Rgba::hex(0xE11D48, 1.0) } else { t.bg_hover });
         }
-        let ic = if hov && is_close { Rgba::hex(0xFFFFFF, 1.0) } else { t.text_muted };
-        g.draw_icon(icon, r.x + 22.0, r.y + 22.0, 10.5, ic, 1.3);
+        let ic = if hov {
+            if is_close { Rgba::hex(0xFFFFFF, 1.0) } else { t.text }
+        } else {
+            t.text_muted
+        };
+        g.draw_icon(icon, r.x + r.w * 0.5, r.y + r.h * 0.5, 12.0, ic, 1.4);
         push_hit(app, r, act, key);
     }
 }
@@ -1195,32 +1189,18 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let left_w = ((area.w - gap) * 0.40).round();
     let right_w = area.w - gap - left_w;
 
-    // Card 4: Boot animation settings
+    // Card 4: Boot animation settings (enable + delay duration only)
     let cb = Rect::new(area.x, r2_y, left_w, r2_h);
     let boot_en = app.cfg.boot_anim_disable == 0;
+    let boot_sub_col = if boot_en { t.text_muted } else { t.text_dim };
     g.draw_card(cb, 11.0, t);
-    g.text("开机动画 (Astra)", Rect::new(cb.x + 16.0, cb.y + 10.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.text("开机动画", Rect::new(cb.x + 16.0, cb.y + 10.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
     draw_toggle(app, g, t, cb.x + cb.w - 54.0, cb.y + 21.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433);
     g.draw_line(cb.x + 16.0, cb.y + 38.0, cb.x + cb.w - 16.0, cb.y + 38.0, t.border.with_a(0.75), 1.0);
 
-    let boot_items = [
-        ("星空闪烁 (Starfield)", app.tgl_boot_stars.value, Action::CfgToggleBootStars, 440u32),
-        ("地平线幕布 (Curtain)", app.tgl_boot_curtain.value, Action::CfgToggleBootCurtain, 441),
-        ("徽标高光扫光 (Shimmer)", app.tgl_boot_shimmer.value, Action::CfgToggleBootShimmer, 442),
-        ("第二徽标 (TEROR FOX)", app.tgl_boot_tf.value, Action::CfgToggleBootTfLogo, 443),
-    ];
-    let boot_step = ((r2_h - 102.0) / 4.0).clamp(32.0, 42.0);
-    let boot_sub_col = if boot_en { t.text_muted } else { t.text_dim };
-    for (i, (lbl, pos, act, key)) in boot_items.iter().enumerate() {
-        let yy = cb.y + 58.0 + i as f32 * boot_step;
-        g.text(lbl, Rect::new(cb.x + 16.0, yy - 12.0, cb.w - 82.0, 24.0), 11.5, 0, false, 0, boot_sub_col);
-        draw_toggle_en(app, g, t, cb.x + cb.w - 54.0, yy, *pos, *act, *key, boot_en);
-    }
-
-    let bh_y = cb.y + cb.h - 44.0;
-    g.draw_line(cb.x + 16.0, bh_y - 8.0, cb.x + cb.w - 16.0, bh_y - 8.0, t.border.with_a(0.55), 1.0);
-    g.text("停留时长", Rect::new(cb.x + 16.0, bh_y, 76.0, 28.0), 11.5, 0, false, 0, boot_sub_col);
-    let seg_bw = 54.0;
+    let bh_y = cb.y + 58.0;
+    g.text("延迟时间", Rect::new(cb.x + 16.0, bh_y, 80.0, 28.0), 12.0, 0, false, 0, boot_sub_col);
+    let seg_bw = 58.0;
     let mut sx = cb.x + cb.w - 16.0 - (seg_bw * 3.0 + 12.0);
     for (idx, (lbl, mode)) in [
         ("短", crate::protocol::boot_anim_hold::SHORT),
@@ -1244,6 +1224,13 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         );
         sx += seg_bw + 6.0;
     }
+
+    let hint_text = if boot_en {
+        "开机时播放默认启动动画，可按任意键跳过。"
+    } else {
+        "已关闭开机动画，上电后直接进入主界面。"
+    };
+    g.text(hint_text, Rect::new(cb.x + 16.0, bh_y + 42.0, cb.w - 32.0, 24.0), 11.5, 0, false, 0, t.text_dim);
 
     // Card 5: UI Astra transition animations
     let cu = Rect::new(area.x + left_w + gap, r2_y, right_w, r2_h);

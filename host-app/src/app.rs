@@ -87,7 +87,6 @@ pub enum Action {
     SelectPort(usize),
     RefreshPorts,
     ToggleConnect,
-    OpenConnectModal,
     CloseConnectModal,
     ConnectFromModal,
     QuickScanPorts,
@@ -114,10 +113,6 @@ pub enum Action {
     CfgToggleInv,
     CfgToggleBgr,
     CfgToggleBootAnim,
-    CfgToggleBootStars,
-    CfgToggleBootCurtain,
-    CfgToggleBootShimmer,
-    CfgToggleBootTfLogo,
     CfgSetBootHold(u8),
     CfgToggleUiAnimMaster,
     CfgToggleUiWipe,
@@ -284,10 +279,6 @@ pub struct App {
     pub tgl_inv: Spring,
     pub tgl_bgr: Spring,
     pub tgl_boot: Spring,
-    pub tgl_boot_stars: Spring,
-    pub tgl_boot_curtain: Spring,
-    pub tgl_boot_shimmer: Spring,
-    pub tgl_boot_tf: Spring,
     pub tgl_ui_anim: Spring,
     pub tgl_ui_wipe: Spring,
     pub tgl_ui_pips: Spring,
@@ -443,10 +434,6 @@ impl App {
             tgl_inv: Spring::new(1.0, 340.0, 26.0),
             tgl_bgr: Spring::new(0.0, 340.0, 26.0),
             tgl_boot: Spring::new(1.0, 340.0, 26.0),
-            tgl_boot_stars: Spring::new(1.0, 340.0, 26.0),
-            tgl_boot_curtain: Spring::new(1.0, 340.0, 26.0),
-            tgl_boot_shimmer: Spring::new(1.0, 340.0, 26.0),
-            tgl_boot_tf: Spring::new(1.0, 340.0, 26.0),
             tgl_ui_anim: Spring::new(1.0, 340.0, 26.0),
             tgl_ui_wipe: Spring::new(1.0, 340.0, 26.0),
             tgl_ui_pips: Spring::new(1.0, 340.0, 26.0),
@@ -657,10 +644,6 @@ impl App {
             || self.tgl_inv.active()
             || self.tgl_bgr.active()
             || self.tgl_boot.active()
-            || self.tgl_boot_stars.active()
-            || self.tgl_boot_curtain.active()
-            || self.tgl_boot_shimmer.active()
-            || self.tgl_boot_tf.active()
             || self.tgl_ui_anim.active()
             || self.tgl_ui_wipe.active()
             || self.tgl_ui_pips.active()
@@ -716,10 +699,6 @@ impl App {
         active |= self.tgl_inv.step(dt);
         active |= self.tgl_bgr.step(dt);
         active |= self.tgl_boot.step(dt);
-        active |= self.tgl_boot_stars.step(dt);
-        active |= self.tgl_boot_curtain.step(dt);
-        active |= self.tgl_boot_shimmer.step(dt);
-        active |= self.tgl_boot_tf.step(dt);
         active |= self.tgl_ui_anim.step(dt);
         active |= self.tgl_ui_wipe.step(dt);
         active |= self.tgl_ui_pips.step(dt);
@@ -1129,14 +1108,9 @@ impl App {
     }
 
     pub fn sync_anim_springs(&mut self) {
-        use protocol::{boot_anim_flags as bf, ui_anim_flags as uf};
-        let b = self.cfg.boot_anim_flags;
+        use protocol::ui_anim_flags as uf;
         let u = self.cfg.ui_anim_flags;
         self.tgl_boot.target = if self.cfg.boot_anim_disable == 0 { 1.0 } else { 0.0 };
-        self.tgl_boot_stars.target = if b & bf::DIS_STARS == 0 { 1.0 } else { 0.0 };
-        self.tgl_boot_curtain.target = if b & bf::DIS_CURTAIN == 0 { 1.0 } else { 0.0 };
-        self.tgl_boot_shimmer.target = if b & bf::DIS_SHIMMER == 0 { 1.0 } else { 0.0 };
-        self.tgl_boot_tf.target = if b & bf::DIS_TF_LOGO == 0 { 1.0 } else { 0.0 };
         self.tgl_ui_anim.target = if u & uf::DIS_ALL == 0 { 1.0 } else { 0.0 };
         self.tgl_ui_wipe.target = if u & uf::DIS_WIPE == 0 { 1.0 } else { 0.0 };
         self.tgl_ui_pips.target = if u & uf::DIS_PIPS == 0 { 1.0 } else { 0.0 };
@@ -1377,11 +1351,6 @@ impl App {
                 self.port_menu_open = false;
                 self.port_menu_spring.target = 0.0;
             }
-            Action::OpenConnectModal => {
-                self.connect_modal = true;
-                self.connect_modal_spring.target = 1.0;
-                self.trigger_quick_scan();
-            }
             Action::QuickScanPorts => self.trigger_quick_scan(),
             Action::CloseConnectModal => {
                 self.connect_modal = false;
@@ -1583,26 +1552,6 @@ impl App {
             }
             Action::CfgToggleBootAnim => {
                 self.cfg.boot_anim_disable = u8::from(self.cfg.boot_anim_disable == 0);
-                self.sync_anim_springs();
-                self.cfg_dirty = true;
-            }
-            Action::CfgToggleBootStars => {
-                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_STARS;
-                self.sync_anim_springs();
-                self.cfg_dirty = true;
-            }
-            Action::CfgToggleBootCurtain => {
-                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_CURTAIN;
-                self.sync_anim_springs();
-                self.cfg_dirty = true;
-            }
-            Action::CfgToggleBootShimmer => {
-                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_SHIMMER;
-                self.sync_anim_springs();
-                self.cfg_dirty = true;
-            }
-            Action::CfgToggleBootTfLogo => {
-                self.cfg.boot_anim_flags ^= protocol::boot_anim_flags::DIS_TF_LOGO;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
@@ -1927,7 +1876,6 @@ pub fn default_config() -> DeviceConfig {
         lcd_invert: 1,
         lcd_bgr: 0,
         boot_anim_disable: 0,
-        boot_anim_flags: 0,
         ui_anim_flags: 0,
         anim_speed: 0,
         boot_anim_hold: 0,

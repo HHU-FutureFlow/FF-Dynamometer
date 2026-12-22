@@ -43,7 +43,7 @@
 /* Config magic */
 #define CFG_MAGIC       0x43464731UL /* "CFG1" */
 
-/* Boot animation feature disable flags (offset 47; 0 = all enabled) */
+/* Legacy boot animation feature flags (offset 47; unused, kept for ABI compat) */
 #define BOOT_ANIM_DIS_STARS    (1U << 0) /* Astra twinkling starfield */
 #define BOOT_ANIM_DIS_CURTAIN  (1U << 1) /* Horizon curtain line sweep */
 #define BOOT_ANIM_DIS_SHIMMER  (1U << 2) /* Brand hexagon shimmer sweep */

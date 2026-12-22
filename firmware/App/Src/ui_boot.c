@@ -47,10 +47,7 @@ void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,
                       uint8_t (*read_keys)(void)) {
   if (target_bl_pct < 15U) target_bl_pct = 100U;
 
-  uint8_t flags = cfg ? (cfg->boot_anim_flags & BOOT_ANIM_FLAGS_MASK) : 0U;
   uint8_t hold_mode = cfg ? cfg->boot_anim_hold : BOOT_HOLD_NORMAL;
-  bool show_shimmer = ((flags & BOOT_ANIM_DIS_SHIMMER) == 0U);
-  bool show_tf      = ((flags & BOOT_ANIM_DIS_TF_LOGO) == 0U);
 
   st7789_fill_rect(0U, 0U, LCD_WIDTH, LCD_HEIGHT, COLOR_BLACK);
   st7789_set_backlight(0U);
@@ -97,20 +94,18 @@ void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,
   }
 
   /* 1c. Shimmer highlight sweep across the hexagon & waves */
-  if (show_shimmer) {
-    for (int16_t sx = -24; sx < (int16_t)BOOT_FF_MARK_W; sx += 24) {
-      uint16_t hx0 = (sx > 0) ? (uint16_t)sx : 0U;
-      uint16_t hx1 = (uint16_t)(sx + 28);
-      if (hx1 > BOOT_FF_MARK_W) hx1 = BOOT_FF_MARK_W;
-      st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
-                              g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
-                              pal_ff, BOOT_FF_MARK_W, hx0, hx1, pal_hi);
-      if (read_keys && read_keys() != 0U) goto done;
-    }
+  for (int16_t sx = -24; sx < (int16_t)BOOT_FF_MARK_W; sx += 24) {
+    uint16_t hx0 = (sx > 0) ? (uint16_t)sx : 0U;
+    uint16_t hx1 = (uint16_t)(sx + 28);
+    if (hx1 > BOOT_FF_MARK_W) hx1 = BOOT_FF_MARK_W;
     st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
                             g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
-                            pal_ff, BOOT_FF_MARK_W, 0U, 0U, NULL);
+                            pal_ff, BOOT_FF_MARK_W, hx0, hx1, pal_hi);
+    if (read_keys && read_keys() != 0U) goto done;
   }
+  st7789_draw_rle_2bpp_fx(ff_x, ff_mark_y, BOOT_FF_MARK_W, BOOT_FF_MARK_H,
+                          g_boot_ff_mark_rle, g_boot_ff_mark_rle_len,
+                          pal_ff, BOOT_FF_MARK_W, 0U, 0U, NULL);
 
   if (wait_skip(boot_hold_ms(360U, hold_mode), read_keys)) goto done;
 
@@ -131,42 +126,40 @@ void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,
   }
 
   /* ---- Act 2: TEROR FOX (4.0-Tec) ---- */
-  if (show_tf) {
-    const uint16_t tf_x = (uint16_t)((LCD_WIDTH - BOOT_TF_LOGO_W) / 2U);
-    const uint16_t tf_y = (uint16_t)((LCD_HEIGHT - BOOT_TF_LOGO_H) / 2U);
-    uint16_t pal_txt[4], pal_brk[4];
-    make_pal(BOOT_TF_TXT, 0U, pal_txt);
+  const uint16_t tf_x = (uint16_t)((LCD_WIDTH - BOOT_TF_LOGO_W) / 2U);
+  const uint16_t tf_y = (uint16_t)((LCD_HEIGHT - BOOT_TF_LOGO_H) / 2U);
+  uint16_t pal_txt[4], pal_brk[4];
+  make_pal(BOOT_TF_TXT, 0U, pal_txt);
 
-    /* 2a. Snap cyan corner brackets in first */
-    for (uint8_t i = 0U; i < 4U; i++) {
-      make_pal(BOOT_TF_BRK, fade_in[i], pal_brk);
-      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                  pal_txt, pal_brk);
-      if (wait_skip(15U, read_keys)) goto done;
-    }
+  /* 2a. Snap cyan corner brackets in first */
+  for (uint8_t i = 0U; i < 4U; i++) {
+    make_pal(BOOT_TF_BRK, fade_in[i], pal_brk);
+    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                pal_txt, pal_brk);
+    if (wait_skip(15U, read_keys)) goto done;
+  }
 
-    /* 2b. Fade TEROR FOX letters in crisp white */
-    for (uint8_t i = 0U; i < 4U; i++) {
-      make_pal(BOOT_TF_TXT, fade_in[i], pal_txt);
-      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                  pal_txt, pal_brk);
-      if (wait_skip(20U, read_keys)) goto done;
-    }
+  /* 2b. Fade TEROR FOX letters in crisp white */
+  for (uint8_t i = 0U; i < 4U; i++) {
+    make_pal(BOOT_TF_TXT, fade_in[i], pal_txt);
+    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                pal_txt, pal_brk);
+    if (wait_skip(20U, read_keys)) goto done;
+  }
 
-    if (wait_skip(boot_hold_ms(580U, hold_mode), read_keys)) goto done;
+  if (wait_skip(boot_hold_ms(580U, hold_mode), read_keys)) goto done;
 
-    /* 2c. Gentle fade out to black */
-    for (uint8_t i = 0U; i < 4U; i++) {
-      uint8_t a = fade_out[i];
-      make_pal(BOOT_TF_TXT, a, pal_txt);
-      make_pal(BOOT_TF_BRK, a, pal_brk);
-      st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
-                                  g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
-                                  pal_txt, pal_brk);
-      if (read_keys && read_keys() != 0U) goto done;
-    }
+  /* 2c. Gentle fade out to black */
+  for (uint8_t i = 0U; i < 4U; i++) {
+    uint8_t a = fade_out[i];
+    make_pal(BOOT_TF_TXT, a, pal_txt);
+    make_pal(BOOT_TF_BRK, a, pal_brk);
+    st7789_draw_tagged_rle_2bpp(tf_x, tf_y, BOOT_TF_LOGO_W, BOOT_TF_LOGO_H,
+                                g_boot_tf_logo_rle, g_boot_tf_logo_rle_len,
+                                pal_txt, pal_brk);
+    if (read_keys && read_keys() != 0U) goto done;
   }
 
 done:
