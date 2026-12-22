@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-22
+
+### Added
+- **上位机**：实时监控页面新增固件报警详情横幅与 `ERR` 标志徽章（汇总 `ERR_INA226`、`ERR_LM75`、`ERR_FLASH`、`OV`、`OC`、`OT` 等状态并显示 `flags` 十六进制值）。
+
+### Changed
+- **固件性能**：`st7789.c` 恢复展开内联的 SPI bit-bang 发送路径以提升刷屏速率。
+
+### Fixed
+- **固件**：恢复 HAL I2C1 驱动实现（`ina226.c`、`lm75bd.c`、`main.c`、`stm32f1xx_hal_msp.c`），并优化 LM75BD 读取失败时的快速重试逻辑。
+
 ## [1.4.0] - 2026-12-22
 
 ### Added
@@ -111,7 +122,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.0...v1.3.1
