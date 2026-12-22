@@ -15,12 +15,16 @@
 #define BOOT_TF_LOGO_W 172U
 #define BOOT_TF_LOGO_H 90U
 
-extern const uint8_t g_boot_ff_mark_rle[];
-extern const uint32_t g_boot_ff_mark_rle_len;
-extern const uint8_t g_boot_ff_word_rle[];
-extern const uint32_t g_boot_ff_word_rle_len;
-extern const uint8_t g_boot_tf_logo_rle[];
-extern const uint32_t g_boot_tf_logo_rle_len;
+#define BOOT_FF_MARK_RLE_LEN 917U
+#define BOOT_FF_WORD_RLE_LEN 816U
+#define BOOT_TF_LOGO_RLE_LEN 1637U
+
+extern const uint8_t g_boot_ff_mark_lz[];
+extern const uint32_t g_boot_ff_mark_lz_len;
+extern const uint8_t g_boot_ff_word_lz[];
+extern const uint32_t g_boot_ff_word_lz_len;
+extern const uint8_t g_boot_tf_logo_lz[];
+extern const uint32_t g_boot_tf_logo_lz_len;
 
 void ui_boot_play(uint8_t target_bl_pct, uint8_t (*read_keys)(void));
 void ui_boot_play_cfg(uint8_t target_bl_pct, const DeviceConfig_t *cfg,

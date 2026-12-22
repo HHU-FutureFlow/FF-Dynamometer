@@ -9,6 +9,7 @@
 #include "meter_engine.h"
 #include "st7789.h"
 #include "ui_boot_logos.h"
+#include "ui_fonts.h"
 #include "ui_frme.h"
 #include "usb_proto.h"
 #include "usbd_cdc_if.h"
@@ -39,8 +40,9 @@ static void MX_TIM2_Init(void);
 
 static uint8_t read_keys_raw(void) {
   uint8_t k = 0U;
-  if (HAL_GPIO_ReadPin(KEY1_PORT, KEY1_PIN) == GPIO_PIN_RESET) k |= KEY_MASK_1;
-  if (HAL_GPIO_ReadPin(KEY2_PORT, KEY2_PIN) == GPIO_PIN_RESET) k |= KEY_MASK_2;
+  uint32_t idr = GPIOB->IDR;
+  if ((idr & KEY1_PIN) == 0U) k |= KEY_MASK_1;
+  if ((idr & KEY2_PIN) == 0U) k |= KEY_MASK_2;
   return k;
 }
 
@@ -118,11 +120,21 @@ static void trigger_toast(const char *txt, uint16_t color) {
   g_ui.toast_ticks = 12U;
 }
 
+static void toggle_hold(void) {
+  g_ui.hold_active = !g_ui.hold_active;
+  if (!g_ui.hold_active) g_disp_snap = g_snap;
+}
+
+static void reset_with_toast(const char *txt) {
+  proto_energy_reset();
+  trigger_toast(txt, COLOR_GREEN);
+}
+
 static void handle_key_event(KeyEvent_t evt) {
   if (evt == KEY_EVT_NONE) return;
 
   if (evt == KEY_EVT_COMBO_LONG) {
-    g_cfg.lcd_rotation = g_cfg.lcd_rotation ? 0U : 1U;
+    g_cfg.lcd_rotation = !g_cfg.lcd_rotation;
     proto_apply_cfg(&g_cfg);
     if (g_flash_ok) (void)config_save(g_flash, &g_cfg);
     g_ui.cfg_dirty = false;
@@ -130,108 +142,52 @@ static void handle_key_event(KeyEvent_t evt) {
     return;
   }
 
-  switch (g_ui.page) {
-    case UI_PAGE_MAIN:
-      if (evt == KEY_EVT_KEY1_SHORT) {
-        g_ui.page = UI_PAGE_STATS;
-      } else if (evt == KEY_EVT_KEY1_LONG) {
-        g_ui.hold_active = !g_ui.hold_active;
-        if (!g_ui.hold_active) g_disp_snap = g_snap;
-      } else if (evt == KEY_EVT_KEY2_SHORT) {
-        g_ui.main_sub = (UiMainSub_t)((g_ui.main_sub + 1U) % UI_MAIN_SUB_COUNT);
-      } else if (evt == KEY_EVT_KEY2_LONG) {
-        meter_reset_stats(&g_meter);
-        ui_frme_wave_clear();
-        trigger_toast("RST", COLOR_GREEN);
-      }
-      break;
-
-    case UI_PAGE_STATS:
-      if (evt == KEY_EVT_KEY1_SHORT) {
-        g_ui.page = UI_PAGE_WAVE;
-      } else if (evt == KEY_EVT_KEY1_LONG || evt == KEY_EVT_KEY2_SHORT) {
-        g_ui.hold_active = !g_ui.hold_active;
-        if (!g_ui.hold_active) g_disp_snap = g_snap;
-      } else if (evt == KEY_EVT_KEY2_LONG) {
-        meter_reset_stats(&g_meter);
-        ui_frme_wave_clear();
-        trigger_toast("RST", COLOR_GREEN);
-      }
-      break;
-
-    case UI_PAGE_WAVE:
-      if (evt == KEY_EVT_KEY1_SHORT) {
-        g_ui.page = UI_PAGE_SET;
-      } else if (evt == KEY_EVT_KEY1_LONG) {
-        g_ui.hold_active = !g_ui.hold_active;
-        if (!g_ui.hold_active) g_disp_snap = g_snap;
-      } else if (evt == KEY_EVT_KEY2_SHORT) {
-        g_ui.wave_ch = (UiWaveCh_t)((g_ui.wave_ch + 1U) % UI_WAVE_CH_COUNT);
-      } else if (evt == KEY_EVT_KEY2_LONG) {
-        g_ui.wave_slow = !g_ui.wave_slow;
-      }
-      break;
-
-    case UI_PAGE_SET:
-      if (evt == KEY_EVT_KEY1_SHORT) {
-        g_ui.set_item = (UiSetItem_t)((g_ui.set_item + 1U) % UI_SET_COUNT);
-      } else if (evt == KEY_EVT_KEY1_LONG) {
-        save_cfg_if_dirty();
-        g_ui.page = UI_PAGE_MAIN;
-      } else if (evt == KEY_EVT_KEY2_SHORT) {
-        switch (g_ui.set_item) {
-          case UI_SET_BL: {
-            static const uint8_t bl_steps[4] = {15U, 40U, 70U, 100U};
-            uint8_t next = bl_steps[0];
-            for (uint8_t i = 0U; i < 4U; i++) {
-              if (g_cfg.backlight_pct < bl_steps[i]) {
-                next = bl_steps[i];
-                break;
-              }
-            }
-            g_cfg.backlight_pct = next;
-            st7789_set_backlight(g_cfg.backlight_pct);
-            g_ui.cfg_dirty = true;
-            break;
-          }
-          case UI_SET_ROT:
-            g_cfg.lcd_rotation = g_cfg.lcd_rotation ? 0U : 1U;
-            proto_apply_cfg(&g_cfg);
-            g_ui.cfg_dirty = true;
-            break;
-          case UI_SET_INV:
-            g_cfg.lcd_invert = g_cfg.lcd_invert ? 0U : 1U;
-            proto_apply_cfg(&g_cfg);
-            g_ui.cfg_dirty = true;
-            break;
-          case UI_SET_BOOT:
-            g_cfg.boot_anim_disable = g_cfg.boot_anim_disable ? 0U : 1U;
-            g_ui.cfg_dirty = true;
-            break;
-          case UI_SET_LOG:
-            if (g_flash_ok) g_ui.log_paused = !g_ui.log_paused;
-            break;
-          case UI_SET_CLR:
-            meter_reset_stats(&g_meter);
-            ui_frme_wave_clear();
-            trigger_toast("CLR", COLOR_GREEN);
-            break;
-          case UI_SET_EXIT:
-            save_cfg_if_dirty();
-            g_ui.page = UI_PAGE_MAIN;
-            break;
-          default:
-            break;
-        }
-      } else if (evt == KEY_EVT_KEY2_LONG) {
-        save_cfg_if_dirty();
-        trigger_toast("SAVED", COLOR_GREEN);
-      }
-      break;
-
-    default:
+  if (g_ui.page == UI_PAGE_SET) {
+    if (evt == KEY_EVT_KEY1_SHORT) {
+      g_ui.set_item = (UiSetItem_t)((g_ui.set_item + 1U) % UI_SET_COUNT);
+    } else if (evt == KEY_EVT_KEY1_LONG) {
+      save_cfg_if_dirty();
       g_ui.page = UI_PAGE_MAIN;
-      break;
+    } else if (evt == KEY_EVT_KEY2_SHORT) {
+      switch (g_ui.set_item) {
+        case UI_SET_BL: {
+          static const uint8_t bl_steps[4] = {15U, 40U, 70U, 100U};
+          uint8_t next = bl_steps[0];
+          for (uint8_t i = 0U; i < 4U; i++) {
+            if (g_cfg.backlight_pct < bl_steps[i]) { next = bl_steps[i]; break; }
+          }
+          g_cfg.backlight_pct = next;
+          st7789_set_backlight(next);
+          g_ui.cfg_dirty = true;
+          break;
+        }
+        case UI_SET_ROT: g_cfg.lcd_rotation = !g_cfg.lcd_rotation; proto_apply_cfg(&g_cfg); g_ui.cfg_dirty = true; break;
+        case UI_SET_INV: g_cfg.lcd_invert = !g_cfg.lcd_invert; proto_apply_cfg(&g_cfg); g_ui.cfg_dirty = true; break;
+        case UI_SET_BOOT: g_cfg.boot_anim_disable = !g_cfg.boot_anim_disable; g_ui.cfg_dirty = true; break;
+        case UI_SET_LOG: if (g_flash_ok) g_ui.log_paused = !g_ui.log_paused; break;
+        case UI_SET_CLR: reset_with_toast("CLR"); break;
+        case UI_SET_EXIT: save_cfg_if_dirty(); g_ui.page = UI_PAGE_MAIN; break;
+        default: break;
+      }
+    } else if (evt == KEY_EVT_KEY2_LONG) {
+      save_cfg_if_dirty();
+      trigger_toast("SAVED", COLOR_GREEN);
+    }
+  } else if (evt == KEY_EVT_KEY1_SHORT) {
+    g_ui.page = (UiPage_t)((g_ui.page + 1U) % UI_PAGE_COUNT);
+  } else if (evt == KEY_EVT_KEY1_LONG) {
+    toggle_hold();
+  } else if (g_ui.page == UI_PAGE_MAIN) {
+    if (evt == KEY_EVT_KEY2_SHORT) g_ui.main_sub = (UiMainSub_t)((g_ui.main_sub + 1U) % UI_MAIN_SUB_COUNT);
+    else if (evt == KEY_EVT_KEY2_LONG) reset_with_toast("RST");
+  } else if (g_ui.page == UI_PAGE_STATS) {
+    if (evt == KEY_EVT_KEY2_SHORT) toggle_hold();
+    else if (evt == KEY_EVT_KEY2_LONG) reset_with_toast("RST");
+  } else if (g_ui.page == UI_PAGE_WAVE) {
+    if (evt == KEY_EVT_KEY2_SHORT) g_ui.wave_ch = (UiWaveCh_t)((g_ui.wave_ch + 1U) % UI_WAVE_CH_COUNT);
+    else if (evt == KEY_EVT_KEY2_LONG) g_ui.wave_slow = !g_ui.wave_slow;
+  } else {
+    g_ui.page = UI_PAGE_MAIN;
   }
 
   sync_usb_ui_mirror();
@@ -271,6 +227,7 @@ int main(void) {
   if (!g_cfg.boot_anim_disable) {
     ui_boot_play_cfg(g_cfg.backlight_pct, &g_cfg, read_keys_raw);
   }
+  ui_fonts_init();
   g_prev_lcd_rot = g_cfg.lcd_rotation;
   g_prev_lcd_inv = g_cfg.lcd_invert;
   g_prev_lcd_bgr = g_cfg.lcd_bgr;
@@ -400,117 +357,71 @@ int main(void) {
 }
 
 static void MX_GPIO_Init(void) {
-  __HAL_RCC_GPIOA_CLK_ENABLE();
-  __HAL_RCC_GPIOB_CLK_ENABLE();
+  RCC->APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN | RCC_APB2ENR_AFIOEN;
+  RCC->APB1ENR |= RCC_APB1ENR_PWREN;
+  AFIO->MAPR = (AFIO->MAPR & ~AFIO_MAPR_SWJ_CFG) | AFIO_MAPR_SWJ_CFG_JTAGDISABLE;
 
-  /* LCD SPI pins: PA3=CS, PA4=DC, PA5=RES, PA6=SDA, PA7=SCL */
-  HAL_GPIO_WritePin(GPIOA, LCD_CS_PIN | LCD_RES_PIN, GPIO_PIN_SET);
-  HAL_GPIO_WritePin(GPIOA, LCD_DC_PIN | LCD_SDA_PIN | LCD_SCL_PIN, GPIO_PIN_RESET);
-  GPIO_InitTypeDef gi = {0};
-  gi.Pin = LCD_CS_PIN | LCD_DC_PIN | LCD_RES_PIN | LCD_SDA_PIN | LCD_SCL_PIN;
-  gi.Mode = GPIO_MODE_OUTPUT_PP;
-  gi.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(GPIOA, &gi);
+  /* PA2: TIM2_CH3 AF_PP 2MHz (0xA); PA3..PA7: LCD OUT_PP 50MHz (0x3) */
+  GPIOA->BSRR = LCD_CS_PIN | LCD_RES_PIN | ((uint32_t)(LCD_DC_PIN | LCD_SDA_PIN | LCD_SCL_PIN) << 16U);
+  GPIOA->CRL = (GPIOA->CRL & 0x000000FFU) | 0x33333A00U;
 
-  /* W25Q80 CS (PB12) */
-  HAL_GPIO_WritePin(FLASH_CS_PORT, FLASH_CS_PIN, GPIO_PIN_SET);
-  gi.Pin = FLASH_CS_PIN;
-  gi.Mode = GPIO_MODE_OUTPUT_PP;
-  gi.Speed = GPIO_SPEED_FREQ_HIGH;
-  HAL_GPIO_Init(FLASH_CS_PORT, &gi);
+  /* PB0, PB1: KEY1/KEY2 input pull-up (0x8, ODR=1);
+   * PB6, PB7: I2C1 AF_OD 50MHz (0xF) */
+  GPIOB->BSRR = KEY1_PIN | KEY2_PIN | FLASH_CS_PIN | FLASH_MISO_PIN;
+  GPIOB->CRL = (GPIOB->CRL & 0x00FFFF00U) | 0xFF000088U;
 
-  /* KEY1 (PB0), KEY2 (PB1): active-LOW; enable internal pull-up in addition to external 10k R1/R2 */
-  gi.Pin = KEY1_PIN | KEY2_PIN;
-  gi.Mode = GPIO_MODE_INPUT;
-  gi.Pull = GPIO_PULLUP;
-  HAL_GPIO_Init(GPIOB, &gi);
+  /* PB12: FLASH_CS OUT_PP 50MHz (0x3); PB13,PB15: SPI2 AF_PP 50MHz (0xB); PB14: MISO IPU (0x8) */
+  GPIOB->CRH = (GPIOB->CRH & 0x0000FFFFU) | 0xB8B30000U;
 }
 
 static void MX_I2C1_Init(void) {
-  hi2c1.Instance = I2C1;
-  hi2c1.Init.ClockSpeed = 400000U;
-  hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
-  hi2c1.Init.OwnAddress1 = 0U;
-  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
-  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
-  hi2c1.Init.OwnAddress2 = 0U;
-  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
-  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
-  if (HAL_I2C_Init(&hi2c1) != HAL_OK) {
-    Error_Handler();
-  }
+  RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
+  I2C1->CR1 = I2C_CR1_SWRST;
+  I2C1->CR1 = 0U;
+  I2C1->CR2 = 36U;                /* APB1 = 36 MHz */
+  I2C1->CCR = I2C_CCR_FS | 30U;   /* 400 kHz fast mode, duty 2 */
+  I2C1->TRISE = 12U;
+  I2C1->CR1 = I2C_CR1_PE;
 }
 
 static void MX_SPI2_Init(void) {
-  hspi2.Instance = SPI2;
-  hspi2.Init.Mode = SPI_MODE_MASTER;
-  hspi2.Init.Direction = SPI_DIRECTION_2LINES;
-  hspi2.Init.DataSize = SPI_DATASIZE_8BIT;
-  hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
-  hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
-  hspi2.Init.NSS = SPI_NSS_SOFT;
-  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_2; /* 36MHz / 2 = 18MHz */
-  hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
-  hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
-  hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
-  if (HAL_SPI_Init(&hspi2) != HAL_OK) {
-    Error_Handler();
-  }
+  RCC->APB1ENR |= RCC_APB1ENR_SPI2EN;
+  SPI2->CR1 = SPI_CR1_MSTR | SPI_CR1_SSM | SPI_CR1_SSI | SPI_CR1_SPE; /* 36/2 = 18 MHz */
 }
 
 static void MX_TIM2_Init(void) {
-  htim2.Instance = TIM2;
-  htim2.Init.Prescaler = 71U; /* 72MHz / 72 = 1MHz */
-  htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 999U;   /* 1kHz PWM */
-  htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
-  htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
-  if (HAL_TIM_PWM_Init(&htim2) != HAL_OK) {
-    Error_Handler();
-  }
-  TIM_OC_InitTypeDef oc = {0};
-  oc.OCMode = TIM_OCMODE_PWM1;
-  oc.Pulse = 999U; /* Backlight OFF initially */
-  oc.OCPolarity = TIM_OCPOLARITY_HIGH;
-  oc.OCFastMode = TIM_OCFAST_DISABLE;
-  if (HAL_TIM_PWM_ConfigChannel(&htim2, &oc, TIM_CHANNEL_3) != HAL_OK) {
-    Error_Handler();
-  }
-  (void)HAL_TIM_PWM_Start(&htim2, TIM_CHANNEL_3);
+  RCC->APB1ENR |= RCC_APB1ENR_TIM2EN;
+  TIM2->PSC = 71U;    /* 72MHz / 72 = 1MHz */
+  TIM2->ARR = 999U;   /* 1kHz PWM */
+  TIM2->CCR3 = 999U;  /* Backlight OFF initially */
+  TIM2->CCMR2 = (6U << TIM_CCMR2_OC3M_Pos); /* PWM1 on CH3 */
+  TIM2->CCER = TIM_CCER_CC3E;
+  TIM2->EGR = TIM_EGR_UG;
+  TIM2->CR1 = TIM_CR1_CEN;
 }
 
 void SystemClock_Config(void) {
-  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
-  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
-  RCC_PeriphCLKInitTypeDef PeriphClkInit = {0};
+  /* Enable HSE and wait until ready */
+  RCC->CR |= RCC_CR_HSEON;
+  uint32_t g = 100000U;
+  while ((RCC->CR & RCC_CR_HSERDY) == 0U && --g > 0U) {}
 
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
-  RCC_OscInitStruct.HSEState = RCC_HSE_ON;
-  RCC_OscInitStruct.HSEPredivValue = RCC_HSE_PREDIV_DIV1;
-  RCC_OscInitStruct.HSIState = RCC_HSI_ON;
-  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLMUL = RCC_PLL_MUL9;
-  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK) {
-    Error_Handler();
-  }
+  /* Flash prefetch + 2 wait states for 72 MHz */
+  FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) | FLASH_ACR_LATENCY_2 | FLASH_ACR_PRFTBE;
 
-  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK | RCC_CLOCKTYPE_SYSCLK |
-                                RCC_CLOCKTYPE_PCLK1 | RCC_CLOCKTYPE_PCLK2;
-  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
-  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV2;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV1;
+  /* AHB=/1, APB1=/2 (36MHz), APB2=/1 (72MHz), PLL=HSE*9 (72MHz), USB=PLL/1.5 (48MHz) */
+  RCC->CFGR = RCC_CFGR_HPRE_DIV1 | RCC_CFGR_PPRE1_DIV2 | RCC_CFGR_PPRE2_DIV1 |
+              RCC_CFGR_PLLSRC | RCC_CFGR_PLLMULL9;
+  RCC->CR |= RCC_CR_PLLON;
+  g = 100000U;
+  while ((RCC->CR & RCC_CR_PLLRDY) == 0U && --g > 0U) {}
 
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_2) != HAL_OK) {
-    Error_Handler();
-  }
+  RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | RCC_CFGR_SW_PLL;
+  g = 100000U;
+  while ((RCC->CFGR & RCC_CFGR_SWS) != RCC_CFGR_SWS_PLL && --g > 0U) {}
 
-  PeriphClkInit.PeriphClockSelection = RCC_PERIPHCLK_USB;
-  PeriphClkInit.UsbClockSelection = RCC_USBCLKSOURCE_PLL_DIV1_5;
-  if (HAL_RCCEx_PeriphCLKConfig(&PeriphClkInit) != HAL_OK) {
-    Error_Handler();
-  }
+  SystemCoreClock = 72000000U;
+  SysTick_Config(72000U); /* 1 kHz SysTick */
 }
 
 void Error_Handler(void) {

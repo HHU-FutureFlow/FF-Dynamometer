@@ -69,18 +69,11 @@ void usb_cdc_device_init(UsbProto_t *proto) {
   g_proto = proto;
 
   /* Pulse PA12 (D+) LOW for 20 ms to encourage host re-enumeration */
-  __HAL_RCC_GPIOA_CLK_ENABLE();
-  GPIO_InitTypeDef gi = {0};
-  gi.Pin = USB_DP_PIN;
-  gi.Mode = GPIO_MODE_OUTPUT_PP;
-  gi.Speed = GPIO_SPEED_FREQ_LOW;
-  HAL_GPIO_Init(USB_DP_PORT, &gi);
-  HAL_GPIO_WritePin(USB_DP_PORT, USB_DP_PIN, GPIO_PIN_RESET);
+  RCC->APB2ENR |= RCC_APB2ENR_IOPAEN;
+  GPIOA->CRH = (GPIOA->CRH & ~(0xFU << 16U)) | (0x2U << 16U); /* PA12 OUT_PP 2MHz */
+  GPIOA->BRR = USB_DP_PIN;
   HAL_Delay(20U);
-
-  gi.Mode = GPIO_MODE_INPUT;
-  gi.Pull = GPIO_NOPULL;
-  HAL_GPIO_Init(USB_DP_PORT, &gi);
+  GPIOA->CRH = (GPIOA->CRH & ~(0xFU << 16U)) | (0x4U << 16U); /* PA12 input floating */
 
   USBD_Init(&hUsbDeviceFS, &FS_Desc, 0U);
   USBD_RegisterClass(&hUsbDeviceFS, &USBD_CDC);

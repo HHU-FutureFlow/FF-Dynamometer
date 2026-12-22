@@ -14,31 +14,19 @@
 #define RES_LOW()  (LCD_RES_PORT->BRR = LCD_RES_PIN)
 #define RES_HIGH() (LCD_RES_PORT->BSRR = LCD_RES_PIN)
 
-extern TIM_HandleTypeDef htim2;
-
-#define SPI_BIT(b, mask)                                                       \
-  do {                                                                         \
-    GPIOA->BSRR = ((b) & (mask))                                               \
-                      ? ((uint32_t)LCD_SDA_PIN | ((uint32_t)LCD_SCL_PIN << 16U)) \
-                      : (((uint32_t)LCD_SDA_PIN | (uint32_t)LCD_SCL_PIN) << 16U); \
-    __NOP();                                                                   \
-    GPIOA->BSRR = LCD_SCL_PIN;                                                 \
-    __NOP();                                                                   \
-  } while (0)
-
-static inline void spi_tx_byte(uint8_t b) {
-  SPI_BIT(b, 0x80U);
-  SPI_BIT(b, 0x40U);
-  SPI_BIT(b, 0x20U);
-  SPI_BIT(b, 0x10U);
-  SPI_BIT(b, 0x08U);
-  SPI_BIT(b, 0x04U);
-  SPI_BIT(b, 0x02U);
-  SPI_BIT(b, 0x01U);
+static void spi_tx_byte(uint8_t b) {
+  for (uint8_t m = 0x80U; m != 0U; m >>= 1U) {
+    GPIOA->BSRR = (b & m)
+                      ? ((uint32_t)LCD_SDA_PIN | ((uint32_t)LCD_SCL_PIN << 16U))
+                      : (((uint32_t)LCD_SDA_PIN | (uint32_t)LCD_SCL_PIN) << 16U);
+    __NOP();
+    GPIOA->BSRR = LCD_SCL_PIN;
+    __NOP();
+  }
   GPIOA->BRR = LCD_SCL_PIN;
 }
 
-static inline void spi_tx_u16(uint16_t c) {
+static void spi_tx_u16(uint16_t c) {
   spi_tx_byte((uint8_t)(c >> 8U));
   spi_tx_byte((uint8_t)(c & 0xFFU));
 }
@@ -84,10 +72,24 @@ void st7789_set_backlight(uint8_t pct) {
   if (pct > 100U) pct = 100U;
   /* Active-LOW P-MOSFET on TIM2_CH3 (ARR=999): pct=100 -> pulse=0 (always LOW) */
   uint32_t pulse = ((uint32_t)(100U - pct) * 999U) / 100U;
-  __HAL_TIM_SET_COMPARE(&htim2, TIM_CHANNEL_3, pulse);
+  TIM2->CCR3 = pulse;
 }
 
 void st7789_init(uint8_t rotation, uint8_t invert, uint8_t bgr) {
+  static const uint8_t init_seq[] = {
+      0x3AU, 1U, 0x55U,
+      0xB2U, 5U, 0x0CU, 0x0CU, 0x00U, 0x33U, 0x33U,
+      0xB7U, 1U, 0x35U,
+      0xBBU, 1U, 0x35U,
+      0xC0U, 1U, 0x2CU,
+      0xC2U, 1U, 0x01U,
+      0xC3U, 1U, 0x13U,
+      0xC4U, 1U, 0x20U,
+      0xC6U, 1U, 0x0FU,
+      0xD0U, 2U, 0xA4U, 0xA1U,
+      0x00U
+  };
+
   CS_HIGH();
   GPIOA->BRR = LCD_SCL_PIN;
 
@@ -99,44 +101,19 @@ void st7789_init(uint8_t rotation, uint8_t invert, uint8_t bgr) {
   write_cmd(0x11U);
   HAL_Delay(120U);
 
-  uint8_t mad = (rotation ? 0xA0U : 0x60U) | (bgr ? 0x08U : 0x00U);
   write_cmd(0x36U);
-  write_data8(mad);
+  write_data8((uint8_t)((rotation ? 0xA0U : 0x60U) | (bgr ? 0x08U : 0x00U)));
 
-  write_cmd(0x3AU);
-  write_data8(0x55U);
-
-  write_cmd(0xB2U);
-  write_data8(0x0CU);
-  write_data8(0x0CU);
-  write_data8(0x00U);
-  write_data8(0x33U);
-  write_data8(0x33U);
-
-  write_cmd(0xB7U);
-  write_data8(0x35U);
-
-  write_cmd(0xBBU);
-  write_data8(0x35U);
-
-  write_cmd(0xC0U);
-  write_data8(0x2CU);
-
-  write_cmd(0xC2U);
-  write_data8(0x01U);
-
-  write_cmd(0xC3U);
-  write_data8(0x13U);
-
-  write_cmd(0xC4U);
-  write_data8(0x20U);
-
-  write_cmd(0xC6U);
-  write_data8(0x0FU);
-
-  write_cmd(0xD0U);
-  write_data8(0xA4U);
-  write_data8(0xA1U);
+  for (size_t i = 0U; init_seq[i] != 0x00U;) {
+    write_cmd(init_seq[i++]);
+    uint8_t n = init_seq[i++];
+    DC_DATA();
+    CS_LOW();
+    while (n-- > 0U) {
+      spi_tx_byte(init_seq[i++]);
+    }
+    CS_HIGH();
+  }
 
   write_cmd(invert ? 0x21U : 0x20U);
   write_cmd(0x29U);
