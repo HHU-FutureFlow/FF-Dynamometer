@@ -535,6 +535,56 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
     push_hit(app, theme_r, Action::ToggleTheme, 31);
 }
 
+fn collect_firmware_alarms(app: &App) -> (Vec<&'static str>, bool) {
+    let mut items = Vec::new();
+    let mut severe = false;
+    if !app.connected {
+        return (items, severe);
+    }
+    let Some(s) = app.latest_live.as_ref() else {
+        return (items, severe);
+    };
+    let fl = s.flags;
+    if fl & flags::ERR_INA226 != 0 {
+        items.push("INA226 通信异常");
+        severe = true;
+    }
+    if fl & flags::ERR_LM75 != 0 {
+        items.push("LM75BD 通信异常");
+        severe = true;
+    }
+    if fl & flags::ERR_FLASH != 0 || app.device_info.as_ref().is_some_and(|d| !d.flash_ok) {
+        items.push("Flash 异常");
+        severe = true;
+    }
+    if s.voltage_v > 36.0 {
+        items.push("过压硬上限 (>36V)");
+        severe = true;
+    }
+    if s.current_a.abs() > 80.0 {
+        items.push("过流硬上限 (>80A)");
+        severe = true;
+    }
+    if s.temp_c > 80.0 {
+        items.push("过温硬上限 (>80°C)");
+        severe = true;
+    }
+    if fl & flags::OV != 0 {
+        items.push("过压报警 (OV)");
+    }
+    if fl & flags::OC != 0 {
+        items.push("过流报警 (OC)");
+    }
+    if fl & flags::OT != 0 {
+        items.push("过温报警 (OT)");
+    }
+    if items.is_empty() && s.ui_state == 2 {
+        items.push("固件故障 (ERR)");
+        severe = true;
+    }
+    (items, severe)
+}
+
 fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let gap = 12.0;
     let lcd_w = 280.0_f32.min(area.w * 0.27).max(236.0);
@@ -757,7 +807,11 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("运行时间", live.map(|s| fmt_duration(s.uptime_s as f32)).unwrap_or_else(|| "--:--:--".into())),
         ("记录序号", live.map(|s| format!("#{}", s.log_seq)).unwrap_or_else(|| "--".into())),
     ];
+    let (alarms, alarm_severe) = collect_firmware_alarms(app);
+    let has_err_flag = (fl & (flags::ERR_INA226 | flags::ERR_LM75 | flags::ERR_FLASH) != 0)
+        || live.is_some_and(|s| s.ui_state == 2);
     let flag_defs = [
+        ("ERR", has_err_flag, t.err, t.err_bg),
         ("OV", fl & flags::OV != 0, t.warn, t.warn_bg),
         ("OC", fl & flags::OC != 0, t.warn, t.warn_bg),
         ("OT", fl & flags::OT != 0, t.warn, t.warn_bg),
@@ -788,8 +842,34 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         fx += 42.0;
     }
 
+    // Firmware alarm banner (shown only when any fault/warning is active)
+    let mut sc_top = strip.y + strip.h + gap;
+    if !alarms.is_empty() {
+        let banner_h = 34.0;
+        let br = Rect::new(area.x, sc_top, area.w, banner_h);
+        let (fg, bg) = if alarm_severe { (t.err, t.err_bg) } else { (t.warn, t.warn_bg) };
+        g.fill_round(br, 8.0, bg);
+        g.stroke_round(br.inset(0.5), 8.0, fg.with_a(0.5), 1.0);
+        let prefix = if alarm_severe { "固件故障" } else { "固件报警" };
+        let msg = format!("{prefix}: {}", alarms.join(" · "));
+        let ir = Rect::new(br.x + 11.0, br.y + (banner_h - 16.0) * 0.5, 16.0, 16.0);
+        g.fill_round(ir, 8.0, fg.with_a(0.18));
+        g.stroke_round(ir.inset(0.5), 8.0, fg.with_a(0.65), 1.0);
+        g.text("!", ir, 10.5, 3, true, 1, fg);
+        g.text(&msg, Rect::new(br.x + 34.0, br.y, br.w - 152.0, banner_h), 11.5, 2, false, 0, fg);
+        g.text(
+            &format!("flags=0x{fl:04X}"),
+            Rect::new(br.x + br.w - 114.0, br.y, 102.0, banner_h),
+            10.5,
+            2,
+            true,
+            2,
+            fg.with_a(0.9),
+        );
+        sc_top = br.y + br.h + gap;
+    }
+
     // Oscilloscope card
-    let sc_top = strip.y + strip.h + gap;
     let sc_h = (area.y + area.h - sc_top).max(200.0);
     let sc = Rect::new(area.x, sc_top, area.w, sc_h);
     g.draw_card(sc, 11.0, t);
