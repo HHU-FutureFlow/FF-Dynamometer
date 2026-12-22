@@ -1,7 +1,7 @@
 # FF-PowerMeter
 
 [![Release](https://img.shields.io/github/v/release/HHU-FutureFlow/FF-PowerMeter?label=Release)](https://github.com/HHU-FutureFlow/FF-PowerMeter/releases/latest)
-[![License](https://img.shields.io/badge/License-PolyForm_Noncommercial_1.0.0-orange.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-CC_BY--NC--SA_4.0-orange.svg)](LICENSE)
 [![MCU](https://img.shields.io/badge/MCU-STM32F103C8T6-03234B.svg)](https://www.st.com/en/microcontrollers-microprocessors/stm32f103c8.html)
 [![Host](https://img.shields.io/badge/Host-Windows_x64_%7C_Rust-DEA584.svg)](host-app/)
 [![CI](https://img.shields.io/github/actions/workflow/status/HHU-FutureFlow/FF-PowerMeter/ci.yml?branch=main&label=CI)](.github/workflows/ci.yml)
@@ -181,4 +181,4 @@ node --test scripts/version.test.mjs
 
 ## 许可协议
 
-本项目由 **FutureFlow** 发布，采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)** 许可协议：**允许非商业用途的使用、修改与分发，禁止任何商业用途。**
+本项目由 **FutureFlow** 发布，采用 **[Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)](LICENSE)** 许可协议：**允许在署名、非商业用途且以相同方式共享的前提下使用、修改与分发。**

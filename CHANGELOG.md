@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### Changed
+- **许可协议**：由 **PolyForm Noncommercial License 1.0.0** 变更为更常见的 **CC BY-NC-SA 4.0**（署名-非商业性使用-相同方式共享 4.0 国际）。
+
 ## [1.3.2] - 2026-12-22
 
 ### Added
