@@ -298,7 +298,12 @@ int main(void) {
       t500 = now;
       int16_t t_tmp = 0;
       lm75_ok = (lm75bd_read_temp_01c(&hi2c1, &t_tmp) == 0);
-      if (lm75_ok) last_temp = t_tmp;
+      if (lm75_ok) {
+        last_temp = t_tmp;
+      } else {
+        /* Retry in 100ms on transient failure instead of holding fault for 500ms */
+        t500 = now - 400U;
+      }
     }
 
     if (!wave_mid_rendered && (now - t100) >= 50U &&
@@ -375,13 +380,18 @@ static void MX_GPIO_Init(void) {
 }
 
 static void MX_I2C1_Init(void) {
-  RCC->APB1ENR |= RCC_APB1ENR_I2C1EN;
-  I2C1->CR1 = I2C_CR1_SWRST;
-  I2C1->CR1 = 0U;
-  I2C1->CR2 = 36U;                /* APB1 = 36 MHz */
-  I2C1->CCR = I2C_CCR_FS | 30U;   /* 400 kHz fast mode, duty 2 */
-  I2C1->TRISE = 12U;
-  I2C1->CR1 = I2C_CR1_PE;
+  hi2c1.Instance = I2C1;
+  hi2c1.Init.ClockSpeed = 400000U;
+  hi2c1.Init.DutyCycle = I2C_DUTYCYCLE_2;
+  hi2c1.Init.OwnAddress1 = 0U;
+  hi2c1.Init.AddressingMode = I2C_ADDRESSINGMODE_7BIT;
+  hi2c1.Init.DualAddressMode = I2C_DUALADDRESS_DISABLE;
+  hi2c1.Init.OwnAddress2 = 0U;
+  hi2c1.Init.GeneralCallMode = I2C_GENERALCALL_DISABLE;
+  hi2c1.Init.NoStretchMode = I2C_NOSTRETCH_DISABLE;
+  if (HAL_I2C_Init(&hi2c1) != HAL_OK) {
+    Error_Handler();
+  }
 }
 
 static void MX_SPI2_Init(void) {
