@@ -308,6 +308,11 @@ pub struct App {
     pub stream_on: bool,
     pub device_info: Option<DeviceInfo>,
     pub latest_live: Option<LiveSample>,
+    pub mirror_hold_sample: Option<LiveSample>,
+    pub wave_fast_points: VecDeque<ChartPt>,
+    pub wave_slow_points: VecDeque<ChartPt>,
+    pub wave_slow_div: u8,
+    pub last_toast_code: u8,
     pub live_points: VecDeque<ChartPt>,
     pub spark_u: VecDeque<f32>,
     pub spark_i: VecDeque<f32>,
@@ -459,6 +464,11 @@ impl App {
             stream_on: true,
             device_info: None,
             latest_live: None,
+            mirror_hold_sample: None,
+            wave_fast_points: VecDeque::with_capacity(124),
+            wave_slow_points: VecDeque::with_capacity(124),
+            wave_slow_div: 0,
+            last_toast_code: 0,
             live_points: VecDeque::with_capacity(620),
             spark_u: VecDeque::with_capacity(64),
             spark_i: VecDeque::with_capacity(64),
@@ -744,6 +754,11 @@ impl App {
                         self.port_label = port.unwrap_or_default();
                         if !connected {
                             self.device_info = None;
+                            self.mirror_hold_sample = None;
+                            self.wave_fast_points.clear();
+                            self.wave_slow_points.clear();
+                            self.wave_slow_div = 0;
+                            self.last_toast_code = 0;
                         }
                         need_paint = true;
                     }
@@ -845,6 +860,9 @@ impl App {
                 }
                 BgEvent::EnergyReset(Ok(())) => {
                     self.stats = LiveStats::new();
+                    self.wave_fast_points.clear();
+                    self.wave_slow_points.clear();
+                    self.wave_slow_div = 0;
                     self.push_toast("已清零统计", 1);
                     need_paint = true;
                 }
@@ -1070,6 +1088,66 @@ impl App {
                 self.live_points.pop_front();
             }
             self.update_y_range();
+        }
+        // Mirror firmware HOLD & waveform ring buffers (main.c:347-350, ui_frme.c:436-440)
+        if !s.hold_active {
+            let pt = ChartPt {
+                t_s: s.uptime_s as f32,
+                u,
+                i,
+                p,
+                t: s.temp_c as f32,
+            };
+            self.wave_fast_points.push_back(pt.clone());
+            while self.wave_fast_points.len() > 120 {
+                self.wave_fast_points.pop_front();
+            }
+            self.wave_slow_div = self.wave_slow_div.saturating_add(1);
+            if self.wave_slow_div >= 10 {
+                self.wave_slow_div = 0;
+                self.wave_slow_points.push_back(pt);
+                while self.wave_slow_points.len() > 120 {
+                    self.wave_slow_points.pop_front();
+                }
+            }
+            self.mirror_hold_sample = None;
+        } else if let Some(h) = self.mirror_hold_sample.as_mut() {
+            // Keep readings frozen on HOLD while mirroring live page/sub-state/toast/keys
+            h.ui_page = s.ui_page;
+            h.ui_page_name = s.ui_page_name.clone();
+            h.main_sub = s.main_sub;
+            h.wave_ch = s.wave_ch;
+            h.wave_slow = s.wave_slow;
+            h.set_item = s.set_item;
+            h.cfg_dirty = s.cfg_dirty;
+            h.toast_active = s.toast_active;
+            h.toast_code = s.toast_code;
+            h.log_paused = s.log_paused;
+            h.flash_ok = s.flash_ok;
+            h.hold_active = s.hold_active;
+            h.keys_raw = s.keys_raw;
+            h.key1_down = s.key1_down;
+            h.key2_down = s.key2_down;
+        } else {
+            self.mirror_hold_sample = Some(s.clone());
+        }
+        // Sync device-side RST/CLR & SAVED toast events automatically
+        let cur_toast = if s.has_ext && s.toast_active { s.toast_code } else { 0 };
+        if cur_toast != self.last_toast_code {
+            if cur_toast == protocol::toast_code::RST || cur_toast == protocol::toast_code::CLR {
+                self.wave_fast_points.clear();
+                self.wave_slow_points.clear();
+                self.wave_slow_div = 0;
+            } else if cur_toast == protocol::toast_code::SAVED && self.connected {
+                let ser = self.serial.clone();
+                self.spawn_bg(move |q, ep, h| {
+                    let r = ser
+                        .send_command(protocol::cmd::CFG_GET, &[], 1500)
+                        .and_then(|pl| protocol::decode_config(&pl));
+                    push_ev(&q, &ep, h, BgEvent::Config(r, false));
+                });
+            }
+            self.last_toast_code = cur_toast;
         }
         self.latest_live = Some(s);
     }
@@ -1434,6 +1512,9 @@ impl App {
             Action::ToggleChartPause => self.chart_paused = !self.chart_paused,
             Action::ClearLive => {
                 self.live_points.clear();
+                self.wave_fast_points.clear();
+                self.wave_slow_points.clear();
+                self.wave_slow_div = 0;
                 self.spark_u.clear();
                 self.spark_i.clear();
                 self.spark_p.clear();

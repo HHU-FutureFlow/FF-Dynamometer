@@ -1923,15 +1923,30 @@ fn lcd_fmt_resistance(r_mohm: u32, is_null: bool) -> String {
     }
 }
 
-/// Mirror of firmware `fmt_wave_val` for power channel `UI_WAVE_CH_P` (ui_frme.c:1394-1407).
-fn lcd_fmt_wave_p(mw: u32, with_unit: bool) -> String {
-    let w = mw / 1000;
-    let f = mw % 1000;
-    let suffix = if with_unit { "W" } else { "" };
-    if w >= 100 {
-        format!("{w}.{}{suffix}", f / 100)
-    } else {
-        format!("{w}.{:02}{suffix}", f / 10)
+/// Mirror of firmware `fmt_wave_val` for all 4 channels (ui_frme.c:1394-1436).
+fn lcd_fmt_wave_val(val: u32, ch: u8, with_unit: bool) -> String {
+    match ch {
+        0 => {
+            let w = val / 1000;
+            let f = val % 1000;
+            let suffix = if with_unit { "W" } else { "" };
+            if w >= 100 { format!("{w}.{}{suffix}", f / 100) } else { format!("{w}.{:02}{suffix}", f / 10) }
+        }
+        1 => {
+            let w = val / 1000;
+            let f = (val % 1000) / 10;
+            if with_unit { format!("{w}.{f:02}A") } else { format!("{w}.{f:02}") }
+        }
+        2 => {
+            let w = val / 1000;
+            let f = (val % 1000) / 10;
+            if with_unit { format!("{w}.{f:02}V") } else { format!("{w}.{f:02}") }
+        }
+        3 => {
+            let v = val.min(9999);
+            if with_unit { format!("{}.{}°C", v / 10, v % 10) } else { format!("{}.{}", v / 10, v % 10) }
+        }
+        _ => String::new(),
     }
 }
 
@@ -1957,10 +1972,29 @@ fn lcd_vp_pct(v_mv: u16, vp_min_mv: u16, vp_max_mv: u16) -> u8 {
     }
 }
 
+fn mirror_sample(app: &App) -> Option<&crate::protocol::LiveSample> {
+    app.mirror_hold_sample.as_ref().or(app.latest_live.as_ref())
+}
+
 fn lcd_effective_badge(app: &App) -> (&'static str, Rgba) {
-    let Some(s) = app.latest_live.as_ref() else {
+    let Some(s) = mirror_sample(app) else {
         return ("OFF", lcd_col::MUTED_GRAY);
     };
+    if s.has_ext {
+        if s.hold_active {
+            return ("HOLD", lcd_col::AMBER);
+        }
+        if s.ui_state == 2 {
+            return ("ERR", lcd_col::RED);
+        }
+        return match s.badge_code {
+            3 => ("OT", lcd_col::ORANGE),
+            2 => ("OC", lcd_col::YELLOW),
+            1 => ("OV", lcd_col::YELLOW),
+            _ if s.ui_state == 1 => ("WARN", lcd_col::YELLOW),
+            _ => ("RUN", lcd_col::GREEN),
+        };
+    }
     let fl = s.flags;
     let is_err = (fl & (flags::ERR_INA226 | flags::ERR_LM75) != 0)
         || s.voltage_mv > 36_000
@@ -1991,6 +2025,25 @@ fn lcd_temp_color(temp_01c: i16, otp_01c: i16) -> Rgba {
     }
 }
 
+fn draw_lcd_toast(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    let Some(s) = mirror_sample(app) else { return; };
+    if !s.has_ext || !s.toast_active {
+        return;
+    }
+    let (txt, col) = match s.toast_code {
+        crate::protocol::toast_code::ROT => ("ROT", lcd_col::CYAN),
+        crate::protocol::toast_code::RST => ("RST", lcd_col::GREEN),
+        crate::protocol::toast_code::CLR => ("CLR", lcd_col::GREEN),
+        crate::protocol::toast_code::SAVED => ("SAVED", lcd_col::GREEN),
+        _ => return,
+    };
+    let tw = ((txt.len() as f32) * 8.0 + 24.0).clamp(66.0, 140.0);
+    let tx = (320.0 - tw) * 0.5;
+    c.fill(g, (tx - 2.0).max(0.0), 2.0, (tw + 4.0).min(320.0), 24.0, lcd_col::BLACK);
+    c.round_box(g, tx, 4.0, tw, 20.0, 5.0, col, lcd_col::NAVY_FILL);
+    c.text(g, txt, tx, 4.0, tw, 20.0, 10.5, 3, 1, col);
+}
+
 fn draw_lcd_mirror(app: &App, g: &mut Gfx, scr: Rect, scale: f32, page_idx: u8) {
     let c = LcdCanvas::new(scr, scale);
     g.push_clip(scr);
@@ -2002,8 +2055,38 @@ fn draw_lcd_mirror(app: &App, g: &mut Gfx, scr: Rect, scale: f32, page_idx: u8) 
         3 => draw_lcd_set(app, g, &c),
         _ => draw_lcd_main(app, g, &c),
     }
+    draw_lcd_toast(app, g, &c);
 
     g.pop_clip();
+}
+
+fn lcd_fmt_main_mid(s: &crate::protocol::LiveSample, v_min_mv: u16, i_max_ma: u32, p_max_mw: u32) -> (String, Rgba) {
+    match s.main_sub {
+        1 => {
+            let p_w = p_max_mw / 1000;
+            let i_w = i_max_ma / 1000;
+            let i_d = (i_max_ma % 1000) / 100;
+            let txt = if p_w >= 1000 {
+                format!("PK{}.{}k {}.{}A", p_w / 1000, (p_w % 1000) / 100, i_w, i_d)
+            } else {
+                format!("PK{p_w}W {i_w}.{i_d}A")
+            };
+            (txt, lcd_col::CYAN)
+        }
+        2 => {
+            let is_null = s.flags & flags::DEADBAND_NULL != 0;
+            let abs_i = s.current_ma.unsigned_abs();
+            let r_mohm = if is_null || abs_i == 0 {
+                0
+            } else {
+                ((s.voltage_mv as u64 * 1000) / abs_i as u64).min(9_999_999) as u32
+            };
+            let r_disp = lcd_fmt_resistance(r_mohm, is_null);
+            let txt = format!("{r_disp} {}.{}V", v_min_mv / 1000, (v_min_mv % 1000) / 100);
+            (txt, lcd_col::ORANGE)
+        }
+        _ => (lcd_fmt_energy(s.mah, s.mwh), lcd_col::DIM_GRAY),
+    }
 }
 
 fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
@@ -2027,16 +2110,25 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     c.fill(g, 250.0, 135.0, 1.0, 30.0, lcd_col::TILE_EDGE);
 
     let (b_txt, b_col) = lcd_effective_badge(app);
-    let flash_ok = app.device_info.as_ref().is_none_or(|d| d.flash_ok);
 
-    if let Some(s) = app.latest_live.as_ref() {
+    if let Some(s) = mirror_sample(app) {
         let fl = s.flags;
         let is_null = fl & flags::DEADBAND_NULL != 0;
         let is_rev = fl & flags::REV_CURRENT != 0;
-        let is_err = (fl & (flags::ERR_INA226 | flags::ERR_LM75) != 0)
-            || s.voltage_mv > 36_000
-            || s.current_ma.unsigned_abs() > 80_000
-            || s.temp_01c > 800;
+        let is_err = if s.has_ext {
+            s.ui_state == 2
+        } else {
+            (fl & (flags::ERR_INA226 | flags::ERR_LM75) != 0)
+                || s.voltage_mv > 36_000
+                || s.current_ma.unsigned_abs() > 80_000
+                || s.temp_01c > 800
+        };
+        let flash_ok = if s.has_ext {
+            s.flash_ok
+        } else {
+            app.device_info.as_ref().is_none_or(|d| d.flash_ok) && (fl & flags::ERR_FLASH == 0)
+        };
+        let log_paused = if s.has_ext { s.log_paused } else { fl & flags::LOG_PAUSED != 0 };
 
         let u_str = lcd_fmt_fixed_3(s.voltage_mv as u32);
         let (i_str, p_str) = if is_null {
@@ -2082,9 +2174,9 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         }
 
         // Tile 3: Logger status (ui_frme.c:1116-1123)
-        let t3 = if !flash_ok || (fl & flags::ERR_FLASH != 0) {
+        let t3 = if !flash_ok {
             Some(("NOFL", lcd_col::RED))
-        } else if fl & flags::LOG_PAUSED != 0 {
+        } else if log_paused {
             Some(("STOP", lcd_col::AMBER))
         } else if fl & flags::LOG_ACTIVE != 0 {
             Some(("REC", lcd_col::GREEN))
@@ -2096,7 +2188,11 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         }
 
         // VP bar with firmware solid color thresholds (ui_frme.c:1037-1038)
-        let vp = lcd_vp_pct(s.voltage_mv, app.cfg.vp_min_mv, app.cfg.vp_max_mv);
+        let vp = if s.has_ext {
+            s.vp_pct
+        } else {
+            lcd_vp_pct(s.voltage_mv, app.cfg.vp_min_mv, app.cfg.vp_max_mv)
+        };
         let vp_w = (304.0 * vp as f32 / 100.0).floor();
         let vp_col = if vp >= 80 {
             lcd_col::GREEN
@@ -2110,9 +2206,19 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
             c.fill(g, 8.0, 122.0, vp_w, 4.0, vp_col);
         }
 
-        // Bottom strip
+        // Bottom strip (middle cell mirrors main_sub: Energy / Peak / Load)
         c.text(g, &format!("VP {vp}%"), 8.0, 136.0, 68.0, 18.0, 11.5, 2, 0, lcd_col::WHITE);
-        c.text(g, &lcd_fmt_energy(s.mah, s.mwh), 82.0, 137.0, 112.0, 26.0, 11.0, 2, 0, lcd_col::DIM_GRAY);
+        let (v_min_mv, i_max_ma, p_max_mw) = if s.has_ext {
+            (s.v_min_mv, s.i_max_ma, s.p_max_mw)
+        } else {
+            (
+                (app.stats.v_min.max(0.0) * 1000.0).round() as u16,
+                (app.stats.i_max.max(0.0) * 1000.0).round() as u32,
+                (app.stats.p_max.max(0.0) * 1000.0).round() as u32,
+            )
+        };
+        let (mid_txt, mid_col) = lcd_fmt_main_mid(s, v_min_mv, i_max_ma, p_max_mw);
+        c.text(g, &mid_txt, 82.0, 137.0, 112.0, 26.0, 11.0, 2, 0, mid_col);
         c.text(
             g,
             &lcd_fmt_temp_c(s.temp_01c),
@@ -2143,23 +2249,46 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
 
 fn draw_lcd_stats(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     let (b_txt, b_col) = lcd_effective_badge(app);
+    let ms = mirror_sample(app);
     c.round_box(g, 8.0, 4.0, 58.0, 20.0, 5.0, lcd_col::CYAN, lcd_col::NAVY_FILL);
     c.text(g, "STATS", 8.0, 4.0, 58.0, 20.0, 10.5, 2, 1, lcd_col::CYAN);
 
-    let up_s = app.latest_live.as_ref().map(|s| s.uptime_s as u32).unwrap_or(0);
+    let up_s = ms.map(|s| if s.has_ext { s.session_s } else { s.uptime_s as u32 }).unwrap_or(0);
     c.text(g, &format!("TIME {}", lcd_fmt_uptime(up_s)), 74.0, 5.0, 132.0, 18.0, 10.5, 2, 0, lcd_col::DIM_GRAY);
     c.round_box(g, 252.0, 4.0, 60.0, 20.0, 5.0, b_col, lcd_col::NAVY_FILL);
     c.text(g, b_txt, 252.0, 4.0, 60.0, 20.0, 10.5, 3, 1, b_col);
     c.fill(g, 8.0, 27.0, 304.0, 1.0, lcd_col::TILE_EDGE);
 
-    let has = app.stats.has;
-    let v_max = if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
-    let i_max = if has { format!("{}A", lcd_fmt_fixed_3((app.stats.i_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
-    let p_max = if has { format!("{}W", lcd_fmt_power_mw((app.stats.p_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
-    let v_min = if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_min.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
-    let p_avg_mw = if app.stats.cnt > 0 { ((app.stats.p_sum / app.stats.cnt as f64).max(0.0) * 1000.0).round() as u32 } else { 0 };
-    let p_avg = if has { format!("{}W", lcd_fmt_power_mw(p_avg_mw)) } else { "--".into() };
-    let r_load = app.latest_live.as_ref().map(|s| {
+    let (v_max, i_max, p_max, v_min, p_avg, tmax_s, tmax_col) = if let Some(s) = ms.filter(|x| x.has_ext) {
+        (
+            format!("{}V", lcd_fmt_fixed_3(s.v_max_mv as u32)),
+            format!("{}A", lcd_fmt_fixed_3(s.i_max_ma)),
+            format!("{}W", lcd_fmt_power_mw(s.p_max_mw)),
+            format!("{}V", lcd_fmt_fixed_3(s.v_min_mv as u32)),
+            format!("{}W", lcd_fmt_power_mw(s.p_avg_mw)),
+            lcd_fmt_temp_c(s.t_max_01c),
+            lcd_temp_color(s.t_max_01c, app.cfg.otp_01c),
+        )
+    } else {
+        let has = app.stats.has;
+        let p_avg_mw = if app.stats.cnt > 0 { ((app.stats.p_sum / app.stats.cnt as f64).max(0.0) * 1000.0).round() as u32 } else { 0 };
+        let (ts, tc) = if app.stats.t_max.is_finite() {
+            let t01 = (app.stats.t_max * 10.0).round() as i16;
+            (lcd_fmt_temp_c(t01), lcd_temp_color(t01, app.cfg.otp_01c))
+        } else {
+            ("--°C".into(), lcd_col::WHITE)
+        };
+        (
+            if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() },
+            if has { format!("{}A", lcd_fmt_fixed_3((app.stats.i_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() },
+            if has { format!("{}W", lcd_fmt_power_mw((app.stats.p_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() },
+            if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_min.max(0.0) * 1000.0).round() as u32)) } else { "--".into() },
+            if has { format!("{}W", lcd_fmt_power_mw(p_avg_mw)) } else { "--".into() },
+            ts,
+            tc,
+        )
+    };
+    let r_load = ms.map(|s| {
         let is_null = s.flags & flags::DEADBAND_NULL != 0;
         let abs_i = s.current_ma.unsigned_abs();
         let r_mohm = if is_null || abs_i == 0 {
@@ -2185,13 +2314,7 @@ fn draw_lcd_stats(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     }
 
     c.round_box(g, 8.0, 123.0, 304.0, 25.0, 5.0, lcd_col::TILE_EDGE, lcd_col::NAVY_FILL);
-    let energy = app.latest_live.as_ref().map(|s| lcd_fmt_energy(s.mah, s.mwh)).unwrap_or_else(|| "0.00Ah 0.00Wh".into());
-    let (tmax_s, tmax_col) = if app.stats.t_max.is_finite() {
-        let t01 = (app.stats.t_max * 10.0).round() as i16;
-        (lcd_fmt_temp_c(t01), lcd_temp_color(t01, app.cfg.otp_01c))
-    } else {
-        ("--°C".into(), lcd_col::WHITE)
-    };
+    let energy = ms.map(|s| lcd_fmt_energy(s.mah, s.mwh)).unwrap_or_else(|| "0.00Ah 0.00Wh".into());
     c.text(g, &format!("{energy}  |  TMAX "), 14.0, 124.0, 206.0, 23.0, 10.5, 2, 2, lcd_col::WHITE);
     c.text(g, &tmax_s, 220.0, 124.0, 86.0, 23.0, 10.5, 2, 0, tmax_col);
 
@@ -2201,13 +2324,38 @@ fn draw_lcd_stats(app: &App, g: &mut Gfx, c: &LcdCanvas) {
 
 fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     let (b_txt, b_col) = lcd_effective_badge(app);
-    c.round_box(g, 8.0, 4.0, 48.0, 20.0, 5.0, lcd_col::BLUE, lcd_col::NAVY_FILL);
-    c.text(g, "P/W", 8.0, 4.0, 48.0, 20.0, 10.5, 2, 1, lcd_col::BLUE);
+    let ms = mirror_sample(app);
+    let ch = ms.map(|s| s.wave_ch.min(3)).unwrap_or(0);
+    let slow = ms.is_some_and(|s| s.wave_slow);
+    let (ch_name, ch_col, min_sp) = match ch {
+        1 => ("I/A", lcd_col::GREEN, 50u32),
+        2 => ("U/V", lcd_col::ORANGE, 200u32),
+        3 => ("T/C", lcd_col::RED, 20u32),
+        _ => ("P/W", lcd_col::BLUE, 100u32),
+    };
+    c.round_box(g, 8.0, 4.0, 48.0, 20.0, 5.0, ch_col, lcd_col::NAVY_FILL);
+    c.text(g, ch_name, 8.0, 4.0, 48.0, 20.0, 10.5, 2, 1, ch_col);
 
-    let latest_mw = app.latest_live.as_ref().map(|s| s.power_mw.unsigned_abs()).unwrap_or(0);
-    c.text(g, &lcd_fmt_wave_p(latest_mw, true), 64.0, 5.0, 122.0, 18.0, 13.5, 3, 0, lcd_col::BLUE);
+    let ring = if slow { &app.wave_slow_points } else { &app.wave_fast_points };
+    let extract = |pt: &ChartPt| -> u32 {
+        match ch {
+            1 => (pt.i.abs() * 1000.0).round() as u32,
+            2 => (pt.u.max(0.0) * 1000.0).round() as u32,
+            3 => (pt.t.max(0.0) * 10.0).round() as u32,
+            _ => (pt.p.abs() * 1000.0).round() as u32,
+        }
+    };
+    let latest_val = ring.back().map(extract).unwrap_or_else(|| {
+        ms.map(|s| match ch {
+            1 => s.current_ma.unsigned_abs(),
+            2 => s.voltage_mv as u32,
+            3 => s.temp_01c.max(0) as u32,
+            _ => s.power_mw.unsigned_abs(),
+        }).unwrap_or(0)
+    });
+    c.text(g, &lcd_fmt_wave_val(latest_val, ch, true), 64.0, 5.0, 122.0, 18.0, 13.5, 3, 0, ch_col);
     c.round_box(g, 194.0, 4.0, 50.0, 20.0, 5.0, lcd_col::TILE_EDGE, lcd_col::NAVY_FILL);
-    c.text(g, "12s", 194.0, 4.0, 50.0, 20.0, 10.5, 2, 1, lcd_col::WHITE);
+    c.text(g, if slow { "120s" } else { "12s" }, 194.0, 4.0, 50.0, 20.0, 10.5, 2, 1, lcd_col::WHITE);
     c.round_box(g, 252.0, 4.0, 60.0, 20.0, 5.0, b_col, lcd_col::NAVY_FILL);
     c.text(g, b_txt, 252.0, 4.0, 60.0, 20.0, 10.5, 3, 1, b_col);
 
@@ -2228,15 +2376,7 @@ fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         }
     }
 
-    // Last 120 samples (12s at 10Hz) matching UI_WAVE_LEN = 120
-    let start = app.live_points.len().saturating_sub(120);
-    let samples: Vec<u32> = app
-        .live_points
-        .iter()
-        .skip(start)
-        .map(|pt| (pt.p.abs() * 1000.0).round() as u32)
-        .collect();
-    let min_sp = 100u32; // 0.1 W
+    let samples: Vec<u32> = ring.iter().map(extract).collect();
     let (vmin, vmax) = if samples.is_empty() {
         (0u32, min_sp)
     } else {
@@ -2257,9 +2397,9 @@ fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         }
     };
     let span = vmax.saturating_sub(vmin).max(min_sp);
-    c.text(g, &lcd_fmt_wave_p(vmax, false), 11.0, 32.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
-    c.text(g, &lcd_fmt_wave_p(vmin + span / 2, false), 11.0, 79.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::MUTED_GRAY);
-    c.text(g, &lcd_fmt_wave_p(vmin, false), 11.0, 126.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
+    c.text(g, &lcd_fmt_wave_val(vmax, ch, false), 11.0, 32.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
+    c.text(g, &lcd_fmt_wave_val(vmin + span / 2, ch, false), 11.0, 79.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::MUTED_GRAY);
+    c.text(g, &lcd_fmt_wave_val(vmin, ch, false), 11.0, 126.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
 
     if samples.len() >= 2 {
         let n = samples.len();
@@ -2274,9 +2414,9 @@ fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         let base_y = c.oy + (py + ph - 1.0) * c.s;
         g.draw_spline(
             &pts,
-            lcd_col::BLUE,
+            ch_col,
             (1.3 * c.s).max(0.9),
-            Some((base_y, lcd_col::BLUE.with_a(0.22), lcd_col::BLUE.with_a(0.08))),
+            Some((base_y, ch_col.with_a(0.22), ch_col.with_a(0.08))),
             false,
         );
     }
@@ -2286,11 +2426,28 @@ fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
 }
 
 fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    let ms = mirror_sample(app);
+    let has_ext = ms.is_some_and(|s| s.has_ext);
+    let cfg_dirty = if has_ext { ms.is_some_and(|s| s.cfg_dirty) } else { app.cfg_dirty };
+    let active_row = ms.map(|s| s.set_item.min(6) as usize).unwrap_or(0);
+    let flash_ok = if has_ext {
+        ms.is_some_and(|s| s.flash_ok)
+    } else {
+        app.device_info.as_ref().is_none_or(|d| d.flash_ok)
+            && app.latest_live.as_ref().is_none_or(|s| s.flags & flags::ERR_FLASH == 0)
+    };
+    let log_paused = if has_ext {
+        ms.is_some_and(|s| s.log_paused)
+    } else {
+        app.latest_live.as_ref().is_some_and(|s| s.flags & flags::LOG_PAUSED != 0)
+    };
+    let clr_toast = has_ext && ms.is_some_and(|s| s.toast_active && s.toast_code == crate::protocol::toast_code::CLR);
+
     c.round_box(g, 8.0, 4.0, 58.0, 20.0, 5.0, lcd_col::CYAN, lcd_col::NAVY_FILL);
     c.text(g, "SETUP", 8.0, 4.0, 58.0, 20.0, 10.5, 2, 1, lcd_col::CYAN);
     c.text(
         g,
-        if app.cfg_dirty { "*UNSAVED" } else { "SAVED" },
+        if cfg_dirty { "*UNSAVED" } else { "SAVED" },
         74.0,
         5.0,
         96.0,
@@ -2298,11 +2455,9 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         10.5,
         2,
         0,
-        if app.cfg_dirty { lcd_col::AMBER } else { lcd_col::GREEN },
+        if cfg_dirty { lcd_col::AMBER } else { lcd_col::GREEN },
     );
 
-    let flash_ok = app.device_info.as_ref().is_none_or(|d| d.flash_ok)
-        && app.latest_live.as_ref().is_none_or(|s| s.flags & flags::ERR_FLASH == 0);
     let ver = app.device_info.as_ref().map(|d| d.fw_version.as_str()).unwrap_or("--");
     let hdr = if !flash_ok {
         format!("{ver} NOFL{}", if app.connected { " USB" } else { "" })
@@ -2314,7 +2469,6 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     c.text(g, &hdr, 174.0, 5.0, 138.0, 18.0, 10.5, 2, 2, if flash_ok { lcd_col::DIM_GRAY } else { lcd_col::RED });
     c.fill(g, 8.0, 27.0, 304.0, 1.0, lcd_col::TILE_EDGE);
 
-    let log_paused = app.latest_live.as_ref().is_some_and(|s| s.flags & flags::LOG_PAUSED != 0);
     let bl = app.cfg.backlight_pct.min(100);
     let rows: [(&str, String, Rgba, Option<bool>); 7] = [
         ("BACKLIGHT", format!("{bl}%"), lcd_col::ORANGE, None),
@@ -2322,13 +2476,13 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         ("COLOR INV", if app.cfg.lcd_invert != 0 { "ON".into() } else { "OFF".into() }, if app.cfg.lcd_invert != 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.lcd_invert != 0)),
         ("BOOT ANIM", if app.cfg.boot_anim_disable == 0 { "ON".into() } else { "OFF".into() }, if app.cfg.boot_anim_disable == 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.boot_anim_disable == 0)),
         ("DATA LOG", if !flash_ok { "NO FLASH".into() } else if log_paused { "STOP".into() } else { "ON".into() }, if !flash_ok { lcd_col::RED } else if log_paused { lcd_col::AMBER } else { lcd_col::GREEN }, if flash_ok { Some(!log_paused) } else { None }),
-        ("RESET DATA", "PRESS K2".into(), lcd_col::CYAN, None),
+        ("RESET DATA", if clr_toast { "CLEARED".into() } else { "PRESS K2".into() }, if clr_toast { lcd_col::GREEN } else { lcd_col::CYAN }, None),
         ("SAVE & EXIT", "-> MAIN".into(), lcd_col::GREEN, None),
     ];
 
     for (r, (lbl, val, vcol, chk)) in rows.iter().enumerate() {
         let y = 31.0 + r as f32 * 17.0;
-        let active = r == 0;
+        let active = r == active_row;
         if active {
             c.fill(g, 8.0, y, 295.0, 16.0, lcd_col::TILE_FILL);
             c.fill(g, 8.0, y, 3.0, 16.0, lcd_col::CYAN);
@@ -2347,11 +2501,12 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         c.text(g, val, 214.0, y, 83.0, 16.0, 10.0, 2, 2, *vcol);
     }
 
-    // Scrollbar (ui_frme.c:1726-1735)
+    // Scrollbar (ui_frme.c:1726-1735, 2002)
+    let thumb_h = ((active_row + 1) as f32 * 118.0) / 7.0;
     c.fill(g, 309.0, 31.0, 1.0, 118.0, lcd_col::TILE_EDGE);
     c.fill(g, 307.0, 31.0, 5.0, 1.0, lcd_col::TILE_EDGE);
     c.fill(g, 307.0, 148.0, 5.0, 1.0, lcd_col::TILE_EDGE);
-    c.fill(g, 307.0, 31.0, 5.0, 118.0 / 7.0, lcd_col::CYAN);
+    c.fill(g, 307.0, 31.0, 5.0, thumb_h, lcd_col::CYAN);
 
     c.pips(g, 8.0, 159.0, 3);
     c.text(g, "K1:NEXT  K2:EDIT  K1L:EXIT", 96.0, 153.0, 216.0, 14.0, 10.0, 1, 2, lcd_col::MUTED_GRAY);
@@ -2378,8 +2533,11 @@ mod lcd_tests {
         assert_eq!(lcd_fmt_resistance(12_340, false), "12.34Ω");
         assert_eq!(lcd_fmt_resistance(123_450, false), "123.4Ω");
         assert_eq!(lcd_fmt_resistance(1_250_000, false), "1.2kΩ");
-        assert_eq!(lcd_fmt_wave_p(12_345, true), "12.34W");
-        assert_eq!(lcd_fmt_wave_p(125_580, false), "125.5");
+        assert_eq!(lcd_fmt_wave_val(12_345, 0, true), "12.34W");
+        assert_eq!(lcd_fmt_wave_val(125_580, 0, false), "125.5");
+        assert_eq!(lcd_fmt_wave_val(5_250, 1, true), "5.25A");
+        assert_eq!(lcd_fmt_wave_val(24_150, 2, true), "24.15V");
+        assert_eq!(lcd_fmt_wave_val(365, 3, true), "36.5°C");
         assert_eq!(lcd_fmt_uptime(3661), "01:01:01");
         assert_eq!(lcd_vp_pct(19_600, 10_000, 29_200), 50);
         assert_eq!(lcd_vp_pct(9_000, 10_000, 29_200), 0);

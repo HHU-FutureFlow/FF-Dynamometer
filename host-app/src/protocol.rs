@@ -56,6 +56,24 @@ pub mod boot_anim_hold {
     pub const LONG: u8 = 2;
 }
 
+pub mod toast_code {
+    #[allow(dead_code)]
+    pub const NONE: u8 = 0;
+    pub const ROT: u8 = 1;
+    pub const RST: u8 = 2;
+    pub const CLR: u8 = 3;
+    pub const SAVED: u8 = 4;
+}
+
+pub mod ui_meta {
+    pub const CFG_DIRTY: u8 = 1 << 0;
+    pub const TOAST_ACTIVE: u8 = 1 << 1;
+    pub const LOG_PAUSED: u8 = 1 << 2;
+    pub const FLASH_OK: u8 = 1 << 3;
+    pub const HOLD_ACTIVE: u8 = 1 << 4;
+    pub const STATE_SHIFT: u8 = 5;
+}
+
 pub fn status_name(code: u8) -> &'static str {
     match code {
         status::OK => "OK",
@@ -293,6 +311,48 @@ pub struct LiveSample {
     pub key2_down: bool,
     pub ui_page: u8,
     pub ui_page_name: String,
+    #[serde(default)]
+    pub has_ext: bool,
+    #[serde(default)]
+    pub main_sub: u8,
+    #[serde(default)]
+    pub wave_ch: u8,
+    #[serde(default)]
+    pub wave_slow: bool,
+    #[serde(default)]
+    pub set_item: u8,
+    #[serde(default)]
+    pub cfg_dirty: bool,
+    #[serde(default)]
+    pub toast_active: bool,
+    #[serde(default)]
+    pub log_paused: bool,
+    #[serde(default)]
+    pub flash_ok: bool,
+    #[serde(default)]
+    pub hold_active: bool,
+    #[serde(default)]
+    pub ui_state: u8,
+    #[serde(default)]
+    pub badge_code: u8,
+    #[serde(default)]
+    pub vp_pct: u8,
+    #[serde(default)]
+    pub v_min_mv: u16,
+    #[serde(default)]
+    pub v_max_mv: u16,
+    #[serde(default)]
+    pub i_max_ma: u32,
+    #[serde(default)]
+    pub p_max_mw: u32,
+    #[serde(default)]
+    pub p_avg_mw: u32,
+    #[serde(default)]
+    pub t_max_01c: i16,
+    #[serde(default)]
+    pub session_s: u32,
+    #[serde(default)]
+    pub toast_code: u8,
 }
 
 pub fn decode_live(payload: &[u8]) -> Result<LiveSample, String> {
@@ -311,6 +371,57 @@ pub fn decode_live(payload: &[u8]) -> Result<LiveSample, String> {
     let keys_raw = payload[31];
     let ui_page = payload[32];
     let page_name = PAGE_NAMES.get(ui_page as usize).copied().unwrap_or("MAIN");
+
+    let has_ext = payload.len() >= 60;
+    let (
+        main_sub,
+        wave_ch,
+        wave_slow,
+        set_item,
+        cfg_dirty,
+        toast_active,
+        log_paused,
+        flash_ok,
+        hold_active,
+        ui_state,
+        badge_code,
+        vp_pct,
+        v_min_mv,
+        v_max_mv,
+        i_max_ma,
+        p_max_mw,
+        p_avg_mw,
+        t_max_01c,
+        session_s,
+        toast_code_val,
+    ) = if has_ext {
+        let sub = payload[33];
+        let meta = payload[34];
+        (
+            sub & 0x03,
+            (sub >> 2) & 0x03,
+            (sub & 0x10) != 0,
+            ((sub >> 5) & 0x07).min(6),
+            (meta & ui_meta::CFG_DIRTY) != 0,
+            (meta & ui_meta::TOAST_ACTIVE) != 0,
+            (meta & ui_meta::LOG_PAUSED) != 0,
+            (meta & ui_meta::FLASH_OK) != 0,
+            (meta & ui_meta::HOLD_ACTIVE) != 0,
+            (meta >> ui_meta::STATE_SHIFT) & 0x03,
+            payload[35],
+            payload[36].min(100),
+            read_u16_le(payload, 37),
+            read_u16_le(payload, 39),
+            read_u32_le(payload, 41),
+            read_u32_le(payload, 45),
+            read_u32_le(payload, 49),
+            read_i16_le(payload, 53),
+            read_u32_le(payload, 55),
+            payload[59],
+        )
+    } else {
+        (0, 0, false, 0, false, false, false, true, (flags & (1 << 10)) != 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    };
 
     Ok(LiveSample {
         status: payload[0],
@@ -335,6 +446,27 @@ pub fn decode_live(payload: &[u8]) -> Result<LiveSample, String> {
         key2_down: (keys_raw & 0x02) != 0,
         ui_page,
         ui_page_name: page_name.to_string(),
+        has_ext,
+        main_sub,
+        wave_ch,
+        wave_slow,
+        set_item,
+        cfg_dirty,
+        toast_active,
+        log_paused,
+        flash_ok,
+        hold_active,
+        ui_state,
+        badge_code,
+        vp_pct,
+        v_min_mv,
+        v_max_mv,
+        i_max_ma,
+        p_max_mw,
+        p_avg_mw,
+        t_max_01c,
+        session_s,
+        toast_code: toast_code_val,
     })
 }
 
@@ -692,6 +824,42 @@ mod tests {
         assert!((l.voltage_v - 24.15).abs() < 1e-6);
         assert!((l.current_a - 5.2).abs() < 1e-6);
         assert_eq!(l.ui_page_name, "WAVE");
+        assert!(!l.has_ext);
+
+        let mut ext = [0u8; 60];
+        ext[..33].copy_from_slice(&live);
+        ext[32] = 3;
+        ext[33] = 2 | (3 << 2) | 0x10 | (5 << 5);
+        ext[34] = ui_meta::CFG_DIRTY | ui_meta::TOAST_ACTIVE | ui_meta::FLASH_OK | (1 << ui_meta::STATE_SHIFT);
+        ext[35] = 2;
+        ext[36] = 73;
+        ext[37..39].copy_from_slice(&11_200u16.to_le_bytes());
+        ext[39..41].copy_from_slice(&12_900u16.to_le_bytes());
+        ext[41..45].copy_from_slice(&4_200u32.to_le_bytes());
+        ext[45..49].copy_from_slice(&51_000u32.to_le_bytes());
+        ext[49..53].copy_from_slice(&28_500u32.to_le_bytes());
+        ext[53..55].copy_from_slice(&415i16.to_le_bytes());
+        ext[55..59].copy_from_slice(&3_661u32.to_le_bytes());
+        ext[59] = toast_code::SAVED;
+        let le = decode_live(&ext).unwrap();
+        assert!(le.has_ext);
+        assert_eq!(le.ui_page_name, "SET");
+        assert_eq!(le.main_sub, 2);
+        assert_eq!(le.wave_ch, 3);
+        assert!(le.wave_slow);
+        assert_eq!(le.set_item, 5);
+        assert!(le.cfg_dirty && le.toast_active && le.flash_ok && !le.hold_active);
+        assert_eq!(le.ui_state, 1);
+        assert_eq!(le.badge_code, 2);
+        assert_eq!(le.vp_pct, 73);
+        assert_eq!(le.v_min_mv, 11_200);
+        assert_eq!(le.v_max_mv, 12_900);
+        assert_eq!(le.i_max_ma, 4_200);
+        assert_eq!(le.p_max_mw, 51_000);
+        assert_eq!(le.p_avg_mw, 28_500);
+        assert_eq!(le.t_max_01c, 415);
+        assert_eq!(le.session_s, 3_661);
+        assert_eq!(le.toast_code, toast_code::SAVED);
     }
 
     #[test]

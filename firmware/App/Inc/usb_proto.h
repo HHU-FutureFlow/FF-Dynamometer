@@ -16,6 +16,26 @@
 #define USB_PROTO_MAX_PAYLOAD 264U
 #define USB_PROTO_RX_RING_SZ  512U
 
+/* GET_LIVE response lengths (legacy 33B header + 27B UI/stats extension = 60B; 67B wire frame) */
+#define USB_LIVE_LEGACY_LEN   33U
+#define USB_LIVE_EXT_LEN      60U
+
+/* Toast codes carried in GET_LIVE extension byte 59 */
+#define USB_TOAST_NONE        0U
+#define USB_TOAST_ROT         1U
+#define USB_TOAST_RST         2U
+#define USB_TOAST_CLR         3U
+#define USB_TOAST_SAVED       4U
+
+/* ui_meta bits carried in GET_LIVE extension byte 34 */
+#define USB_UI_META_CFG_DIRTY    (1U << 0)
+#define USB_UI_META_TOAST_ACTIVE (1U << 1)
+#define USB_UI_META_LOG_PAUSED   (1U << 2)
+#define USB_UI_META_FLASH_OK     (1U << 3)
+#define USB_UI_META_HOLD_ACTIVE  (1U << 4)
+#define USB_UI_META_STATE_SHIFT  5U
+#define USB_UI_META_STATE_MASK   (0x03U << USB_UI_META_STATE_SHIFT)
+
 /* Commands */
 #define USB_CMD_GET_INFO      0x01U
 #define USB_CMD_GET_LIVE      0x02U
@@ -66,6 +86,9 @@ typedef struct {
   UsbProtoOps_t ops;
   bool          stream_enabled;
   uint8_t       ui_page;
+  uint8_t       ui_sub_packed;
+  uint8_t       ui_meta;
+  uint8_t       toast_code;
 
   /* SPSC RX ring */
   uint8_t           rx_ring[USB_PROTO_RX_RING_SZ];

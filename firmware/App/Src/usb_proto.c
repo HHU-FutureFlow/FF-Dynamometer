@@ -43,9 +43,9 @@ static void send_status(UsbProto_t *p, uint8_t req_cmd, uint8_t status) {
   send_frame(p, (uint8_t)(req_cmd | 0x80U), &status, 1U);
 }
 
-static void fill_live_payload(uint8_t *dst, const MeterSnapshot_t *snap,
+static void fill_live_payload(const UsbProto_t *p, uint8_t *dst, const MeterSnapshot_t *snap,
                               uint32_t uptime_100ms, uint32_t log_seq,
-                              uint8_t keys_raw, uint8_t ui_page) {
+                              uint8_t keys_raw) {
   wr_u32(&dst[0], uptime_100ms);
   wr_u16(&dst[4], snap->voltage_mv);
   wr_u16(&dst[6], (uint16_t)snap->temp_01c);
@@ -56,7 +56,22 @@ static void fill_live_payload(uint8_t *dst, const MeterSnapshot_t *snap,
   wr_u32(&dst[24], log_seq);
   wr_u16(&dst[28], snap->status_flags);
   dst[30] = keys_raw;
-  dst[31] = ui_page;
+  dst[31] = p->ui_page;
+
+  /* Extension tail (rsp[33..60]) for full real-time sub-state & stats mirror */
+  dst[32] = p->ui_sub_packed;
+  dst[33] = (uint8_t)((p->ui_meta & (uint8_t)(~USB_UI_META_STATE_MASK)) |
+                      (uint8_t)((snap->ui_state & 0x03U) << USB_UI_META_STATE_SHIFT));
+  dst[34] = snap->badge_code;
+  dst[35] = snap->vp_pct;
+  wr_u16(&dst[36], snap->v_min_mv);
+  wr_u16(&dst[38], snap->v_max_mv);
+  wr_u32(&dst[40], snap->i_max_ma);
+  wr_u32(&dst[44], snap->p_max_mw);
+  wr_u32(&dst[48], snap->p_avg_mw);
+  wr_u16(&dst[52], (uint16_t)snap->t_max_01c);
+  wr_u32(&dst[54], snap->session_s);
+  dst[58] = p->toast_code;
 }
 
 static int ext_write_split(const FlashDev_t *dev, uint32_t addr, const uint8_t *buf, size_t len) {
@@ -114,8 +129,8 @@ static void handle_frame(UsbProto_t *p) {
       uint32_t oldest = 0U, newest = 0U, cnt = 0U;
       if (p->ops.hist) hist_get_info(p->ops.hist, &oldest, &newest, &cnt);
       rsp[0] = USB_ST_OK;
-      fill_live_payload(&rsp[1], &snap, up, newest, keys, p->ui_page);
-      send_frame(p, rcmd, rsp, 33U);
+      fill_live_payload(p, &rsp[1], &snap, up, newest, keys);
+      send_frame(p, rcmd, rsp, USB_LIVE_EXT_LEN);
       break;
     }
 
@@ -388,8 +403,8 @@ void usb_proto_send_live(UsbProto_t *p, const MeterSnapshot_t *snap,
                          uint32_t uptime_100ms, uint32_t log_seq, uint8_t keys_raw) {
   if (!p || !p->stream_enabled || !snap) return;
   if (p->ops.tx_is_busy && p->ops.tx_is_busy()) return;
-  uint8_t rsp[33];
+  uint8_t rsp[USB_LIVE_EXT_LEN];
   rsp[0] = USB_ST_OK;
-  fill_live_payload(&rsp[1], snap, uptime_100ms, log_seq, keys_raw, p->ui_page);
-  send_frame(p, (uint8_t)(USB_CMD_GET_LIVE | 0x80U), rsp, 33U);
+  fill_live_payload(p, &rsp[1], snap, uptime_100ms, log_seq, keys_raw);
+  send_frame(p, (uint8_t)(USB_CMD_GET_LIVE | 0x80U), rsp, USB_LIVE_EXT_LEN);
 }

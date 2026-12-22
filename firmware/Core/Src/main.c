@@ -86,6 +86,32 @@ static void save_cfg_if_dirty(void) {
   g_ui.cfg_dirty = false;
 }
 
+static uint8_t encode_toast_code(const char *txt, uint8_t ticks) {
+  if (ticks == 0U || !txt) return USB_TOAST_NONE;
+  if (strcmp(txt, "ROT") == 0) return USB_TOAST_ROT;
+  if (strcmp(txt, "RST") == 0) return USB_TOAST_RST;
+  if (strcmp(txt, "CLR") == 0) return USB_TOAST_CLR;
+  if (strcmp(txt, "SAVED") == 0) return USB_TOAST_SAVED;
+  return USB_TOAST_NONE;
+}
+
+static void sync_usb_ui_mirror(void) {
+  g_usb_proto.ui_page = (uint8_t)g_ui.page;
+  g_usb_proto.ui_sub_packed =
+      (uint8_t)(((uint8_t)g_ui.main_sub & 0x03U) |
+                (((uint8_t)g_ui.wave_ch & 0x03U) << 2U) |
+                (g_ui.wave_slow ? 0x10U : 0x00U) |
+                (((uint8_t)g_ui.set_item & 0x07U) << 5U));
+  uint8_t meta = 0U;
+  if (g_ui.cfg_dirty) meta |= USB_UI_META_CFG_DIRTY;
+  if (g_ui.toast_ticks > 0U && g_ui.toast_text != NULL) meta |= USB_UI_META_TOAST_ACTIVE;
+  if (g_ui.log_paused) meta |= USB_UI_META_LOG_PAUSED;
+  if (g_ui.flash_ok) meta |= USB_UI_META_FLASH_OK;
+  if (g_ui.hold_active) meta |= USB_UI_META_HOLD_ACTIVE;
+  g_usb_proto.ui_meta = meta;
+  g_usb_proto.toast_code = encode_toast_code(g_ui.toast_text, g_ui.toast_ticks);
+}
+
 static void trigger_toast(const char *txt, uint16_t color) {
   g_ui.toast_text = txt;
   g_ui.toast_color = color;
@@ -208,7 +234,7 @@ static void handle_key_event(KeyEvent_t evt) {
       break;
   }
 
-  g_usb_proto.ui_page = (uint8_t)g_ui.page;
+  sync_usb_ui_mirror();
 }
 
 int main(void) {
@@ -272,6 +298,7 @@ int main(void) {
   };
   memcpy(usb_ops.uid96, (const void *)UID_BASE, 12U);
   usb_proto_init(&g_usb_proto, &usb_ops);
+  sync_usb_ui_mirror();
   usb_cdc_device_init(&g_usb_proto);
 
   uint32_t t10 = HAL_GetTick();
@@ -359,6 +386,7 @@ int main(void) {
       g_ui.log_count = c;
       g_ui.flash_ok = g_flash_ok;
 
+      sync_usb_ui_mirror();
       ui_frme_render_state(g_ui.hold_active ? &g_disp_snap : &g_snap,
                            &g_cfg, &g_ui, usb_cdc_is_configured());
       usb_proto_send_live(&g_usb_proto, &g_snap, g_uptime_100ms, n, read_keys_raw());

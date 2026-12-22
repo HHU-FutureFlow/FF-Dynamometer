@@ -103,6 +103,16 @@ int main(void) {
   g_live_snap.voltage_mv = 12345U;
   g_live_snap.current_ma = -2500;
   g_live_snap.power_mw = -30862;
+  g_live_snap.ui_state = METER_STATE_CAU;
+  g_live_snap.badge_code = METER_BADGE_OC;
+  g_live_snap.vp_pct = 67U;
+  g_live_snap.v_min_mv = 11200U;
+  g_live_snap.v_max_mv = 12900U;
+  g_live_snap.i_max_ma = 4200U;
+  g_live_snap.p_max_mw = 51000U;
+  g_live_snap.p_avg_mw = 28500U;
+  g_live_snap.t_max_01c = 415;
+  g_live_snap.session_s = 3661U;
 
   UsbProtoOps_t ops = {
       .flash = &g_dev,
@@ -118,6 +128,10 @@ int main(void) {
   };
   UsbProto_t proto;
   usb_proto_init(&proto, &ops);
+  proto.ui_page = 2U;
+  proto.ui_sub_packed = (uint8_t)(1U | (3U << 2U) | 0x10U | (4U << 5U));
+  proto.ui_meta = USB_UI_META_CFG_DIRTY | USB_UI_META_TOAST_ACTIVE | USB_UI_META_FLASH_OK;
+  proto.toast_code = USB_TOAST_SAVED;
 
   uint8_t pkt[320];
 
@@ -149,11 +163,24 @@ int main(void) {
   TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 0U); /* Not complete yet */
   usb_proto_feed_rx(&proto, &noise_and_two[5], total_rx - 5U);
   usb_proto_poll(&proto);
-  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, (7U + 33U) + (7U + 1U));
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, (7U + USB_LIVE_EXT_LEN) + (7U + 1U));
   TEST_ASSERT_EQ_U32(g_tx_buf[2], USB_CMD_GET_LIVE | 0x80U);
   TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
   TEST_ASSERT_EQ_U32(rd_u16(&g_tx_buf[5 + 5]), 12345U); /* voltage_mv */
-  TEST_ASSERT_EQ_U32(g_tx_buf[7 + 33 + 2], USB_CMD_STREAM_CTRL | 0x80U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5 + 32], 2U); /* ui_page */
+  TEST_ASSERT_EQ_U32(g_tx_buf[5 + 33], proto.ui_sub_packed);
+  TEST_ASSERT_EQ_U32((g_tx_buf[5 + 34] >> USB_UI_META_STATE_SHIFT) & 0x03U, METER_STATE_CAU);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5 + 35], METER_BADGE_OC);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5 + 36], 67U);
+  TEST_ASSERT_EQ_U32(rd_u16(&g_tx_buf[5 + 37]), 11200U);
+  TEST_ASSERT_EQ_U32(rd_u16(&g_tx_buf[5 + 39]), 12900U);
+  TEST_ASSERT_EQ_U32(rd_u32(&g_tx_buf[5 + 41]), 4200U);
+  TEST_ASSERT_EQ_U32(rd_u32(&g_tx_buf[5 + 45]), 51000U);
+  TEST_ASSERT_EQ_U32(rd_u32(&g_tx_buf[5 + 49]), 28500U);
+  TEST_ASSERT_EQ_U32(rd_u16(&g_tx_buf[5 + 53]), 415U);
+  TEST_ASSERT_EQ_U32(rd_u32(&g_tx_buf[5 + 55]), 3661U);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5 + 59], USB_TOAST_SAVED);
+  TEST_ASSERT_EQ_U32(g_tx_buf[7 + USB_LIVE_EXT_LEN + 2], USB_CMD_STREAM_CTRL | 0x80U);
   TEST_ASSERT(proto.stream_enabled);
 
   /* 3. Bad CRC frame -> BAD_CRC response and clean recovery */
@@ -242,7 +269,7 @@ int main(void) {
   TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 0U);
   g_tx_busy = false;
   usb_proto_send_live(&proto, &g_live_snap, 101U, 2U, 0U);
-  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 7U + 33U);
+  TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 7U + USB_LIVE_EXT_LEN);
 
   TEST_SUMMARY("test_usb_proto");
 }
