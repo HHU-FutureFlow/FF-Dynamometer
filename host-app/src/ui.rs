@@ -6,10 +6,39 @@ mod flags {
     pub const OV: u16 = 1 << 0;
     pub const OC: u16 = 1 << 1;
     pub const OT: u16 = 1 << 2;
+    pub const ERR_INA226: u16 = 1 << 3;
+    pub const ERR_LM75: u16 = 1 << 4;
+    pub const ERR_FLASH: u16 = 1 << 5;
     pub const LOG_ACTIVE: u16 = 1 << 6;
+    #[allow(dead_code)]
+    pub const USB_STREAM: u16 = 1 << 7;
     pub const REV_CURRENT: u16 = 1 << 8;
     pub const DEADBAND_NULL: u16 = 1 << 9;
     pub const DISPLAY_HOLD: u16 = 1 << 10;
+    pub const LOG_PAUSED: u16 = 1 << 11;
+}
+
+/// Exact RGB565 -> sRGB palette mirrored from firmware `st7789.h`.
+mod lcd_col {
+    use crate::gfx::Rgba;
+    pub const BLACK: Rgba = Rgba::hex(0x000000, 1.0);
+    pub const WHITE: Rgba = Rgba::hex(0xFFFFFF, 1.0);
+    pub const NAVY_FILL: Rgba = Rgba::hex(0x081421, 1.0);   // 0x08A4
+    pub const CARD_FILL: Rgba = Rgba::hex(0x080C19, 1.0);   // 0x0863
+    pub const TILE_FILL: Rgba = Rgba::hex(0x102842, 1.0);   // 0x1148
+    pub const TILE_EDGE: Rgba = Rgba::hex(0x5A86BD, 1.0);   // 0x5C37
+    pub const GRID_DARK: Rgba = Rgba::hex(0x212829, 1.0);   // 0x2145
+    pub const ORANGE: Rgba = Rgba::hex(0xFF9A00, 1.0);      // 0xFCC0
+    pub const ORANGE_DIM: Rgba = Rgba::hex(0x946100, 1.0);  // 0x9300
+    pub const GREEN: Rgba = Rgba::hex(0x29E76B, 1.0);       // 0x2F2D
+    pub const BLUE: Rgba = Rgba::hex(0x3A9EFF, 1.0);        // 0x3CFF
+    pub const CYAN: Rgba = Rgba::hex(0x3ACEFF, 1.0);        // 0x3E7F
+    pub const YELLOW: Rgba = Rgba::hex(0xFFD600, 1.0);      // 0xFEA0
+    pub const AMBER: Rgba = Rgba::hex(0xFFA600, 1.0);       // 0xFD20
+    pub const RED: Rgba = Rgba::hex(0xFF3D31, 1.0);         // 0xF9E6
+    pub const PURPLE: Rgba = Rgba::hex(0xB579FF, 1.0);      // 0xB3DF
+    pub const DIM_GRAY: Rgba = Rgba::hex(0xBDBEBD, 1.0);    // 0xBDF7
+    pub const MUTED_GRAY: Rgba = Rgba::hex(0x737573, 1.0);  // 0x73AE
 }
 
 const TITLE_H: f32 = 44.0;
@@ -509,7 +538,7 @@ fn draw_sidebar(app: &mut App, g: &mut Gfx, t: &Theme, h: f32) {
 fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let gap = 12.0;
     let lcd_w = 280.0_f32.min(area.w * 0.27).max(236.0);
-    let hero_h = 152.0;
+    let hero_h = 192.0;
     let meter_area_w = area.w - lcd_w - gap;
     let card_w = (meter_area_w - gap * 2.0) / 3.0;
 
@@ -591,7 +620,7 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         );
         // Background sparkline
         if spark.len() >= 2 {
-            let sr = Rect::new(cr.x + 2.0, cr.y + 62.0, cr.w - 4.0, cr.h - 66.0);
+            let sr = Rect::new(cr.x + 2.0, cr.y + 78.0, cr.w - 4.0, cr.h - 82.0);
             draw_sparkline(g, sr, spark, *col);
         }
         // Header
@@ -615,18 +644,18 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         };
         g.text(
             &v_str,
-            Rect::new(cr.x + 16.0, cr.y + 44.0, cr.w - 58.0, 48.0),
+            Rect::new(cr.x + 16.0, cr.y + 52.0, cr.w - 58.0, 48.0),
             val_size,
             3,
             true,
             0,
             if val.is_some() { t.text } else { t.text_dim.with_a(0.42) },
         );
-        g.text(unit, Rect::new(cr.x + cr.w - 42.0, cr.y + 62.0, 26.0, 24.0), 13.5, 2, true, 2, t.text_dim);
+        g.text(unit, Rect::new(cr.x + cr.w - 42.0, cr.y + 70.0, 26.0, 24.0), 13.5, 2, true, 2, t.text_dim);
 
         if idx == 0 {
             // Voltage percentage bar
-            let bar = Rect::new(cr.x + 15.0, cr.y + hero_h - 24.0, cr.w - 72.0, 6.0);
+            let bar = Rect::new(cr.x + 15.0, cr.y + hero_h - 26.0, cr.w - 72.0, 6.0);
             g.fill_round(bar, 3.0, t.bg_surface_2);
             if vp > 0.5 {
                 let fw = (bar.w * vp / 100.0).max(6.0);
@@ -643,85 +672,71 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             }
             g.text(&format!("{vp:.0}%"), Rect::new(bar.x + bar.w + 6.0, bar.y - 6.0, 42.0, 18.0), 10.5, 2, true, 2, *col);
         } else {
-            g.text(foot, Rect::new(cr.x + 15.0, cr.y + hero_h - 28.0, cr.w - 30.0, 18.0), 11.0, 1, true, 0, t.text_dim);
+            g.text(foot, Rect::new(cr.x + 15.0, cr.y + hero_h - 30.0, cr.w - 30.0, 18.0), 11.0, 1, true, 0, t.text_dim);
         }
     }
 
-    // Hardware LCD mirror card
+    // Hardware LCD mirror card (exact 320x172 ST7789V aspect ratio & firmware ui_frme.c layout)
     let lr = Rect::new(area.x + meter_area_w + gap, area.y, lcd_w, hero_h);
     g.draw_card(lr, 11.0, t);
-    g.text("屏幕镜像", Rect::new(lr.x + 12.0, lr.y + 8.0, 90.0, 18.0), 11.0, 2, false, 0, t.text_muted);
+    g.text("屏幕镜像", Rect::new(lr.x + 12.0, lr.y + 6.0, 90.0, 16.0), 11.0, 2, false, 0, t.text_muted);
+    let page_idx = live.map(|s| s.ui_page).unwrap_or(0).min(3);
     g.text(
         live.map(|s| s.ui_page_name.as_str()).unwrap_or("--"),
-        Rect::new(lr.x + 100.0, lr.y + 8.0, lr.w - 112.0, 18.0),
+        Rect::new(lr.x + 100.0, lr.y + 6.0, lr.w - 112.0, 16.0),
         10.0,
         2,
         true,
         2,
         t.accent,
     );
-    let bezel = Rect::new(lr.x + 12.0, lr.y + 28.0, lr.w - 24.0, 86.0);
-    g.fill_round(bezel, 8.0, Rgba::hex(0x161A22, 1.0));
-    g.stroke_round(bezel.inset(0.5), 8.0, Rgba(1.0, 1.0, 1.0, 0.08), 1.0);
-    let scr = bezel.inset(5.0);
-    g.fill_round(scr, 4.0, Rgba::hex(0x05070A, 1.0));
-    let lcd_rows = [
-        ("U", u.map(|x| format!("{x:.3} V")).unwrap_or_else(|| "--.--- V".into()), Rgba::hex(0xF5B942, 1.0)),
-        ("I", i.map(|x| format!("{x:.3} A")).unwrap_or_else(|| "--.--- A".into()), Rgba::hex(0x4ADE80, 1.0)),
-        ("P", p.map(|x| format!("{x:.2} W")).unwrap_or_else(|| "--.-- W".into()), Rgba::hex(0x60A5FA, 1.0)),
-    ];
-    for (k, (cap, val, cc)) in lcd_rows.iter().enumerate() {
-        let yy = scr.y + 2.0 + k as f32 * 16.5;
-        g.text(cap, Rect::new(scr.x + 8.0, yy, 20.0, 16.0), 10.0, 3, true, 0, *cc);
-        g.text(val, Rect::new(scr.x + 30.0, yy, scr.w - 38.0, 16.0), 12.5, 3, true, 2, Rgba::hex(0xF8FAFC, 1.0));
-    }
-    let vp_strip = Rect::new(scr.x + 8.0, scr.y + scr.h - 21.0, scr.w - 16.0, 3.0);
-    g.fill_round(vp_strip, 1.5, Rgba(1.0, 1.0, 1.0, 0.12));
-    if vp > 0.5 {
-        let fw = vp_strip.w * vp / 100.0;
-        g.fill_round_gradient(
-            Rect::new(vp_strip.x, vp_strip.y, fw, 3.0),
-            1.5,
-            vp_strip.x,
-            vp_strip.y,
-            vp_strip.x + fw,
-            vp_strip.y,
-            Rgba::hex(0x22C55E, 1.0),
-            Rgba::hex(0xEAB308, 1.0),
-        );
-    }
-    let lcd_foot_l = live
-        .map(|s| format!("{:.2}Ah {:.1}Wh", s.ah, s.wh))
-        .unwrap_or_else(|| "0.00Ah 0.0Wh".into());
-    let lcd_foot_r = live
-        .map(|s| {
-            let st = if s.flags & flags::DISPLAY_HOLD != 0 { "HLD" } else { "RUN" };
-            format!("{:.0}°C  {st}", s.temp_c)
-        })
-        .unwrap_or_else(|| "--°C  OFF".into());
-    g.text(&lcd_foot_l, Rect::new(scr.x + 8.0, scr.y + scr.h - 15.0, 110.0, 13.0), 8.5, 1, true, 0, Rgba::hex(0x94A3B8, 1.0));
-    g.text(&lcd_foot_r, Rect::new(scr.x + scr.w - 92.0, scr.y + scr.h - 15.0, 84.0, 13.0), 8.5, 2, true, 2, Rgba::hex(0x38BDF8, 1.0));
-    // Glass sheen diagonal overlay
+    let bezel_pad = 4.0;
+    let bezel_slot_top = lr.y + 25.0;
+    let bezel_slot_h = hero_h - 25.0 - 30.0;
+    let max_scr_w = (lr.w - 20.0 - bezel_pad * 2.0).max(80.0);
+    let max_scr_h = (bezel_slot_h - bezel_pad * 2.0).max(43.0);
+    let lcd_scale = (max_scr_w / 320.0).min(max_scr_h / 172.0);
+    let scr_w = 320.0 * lcd_scale;
+    let scr_h = 172.0 * lcd_scale;
+    let bezel_w = scr_w + bezel_pad * 2.0;
+    let bezel_h = scr_h + bezel_pad * 2.0;
+    let bezel = Rect::new(
+        lr.x + (lr.w - bezel_w) * 0.5,
+        bezel_slot_top + (bezel_slot_h - bezel_h) * 0.5,
+        bezel_w,
+        bezel_h,
+    );
+    g.fill_round(bezel, 7.0, Rgba::hex(0x161A22, 1.0));
+    g.stroke_round(bezel.inset(0.5), 7.0, Rgba(1.0, 1.0, 1.0, 0.08), 1.0);
+    let scr = bezel.inset(bezel_pad);
+    draw_lcd_mirror(app, g, scr, lcd_scale, page_idx);
+    // Subtle glass sheen diagonal overlay
     g.fill_round_gradient(
-        Rect::new(scr.x, scr.y, scr.w, scr.h * 0.5),
-        4.0,
+        Rect::new(scr.x, scr.y, scr.w, scr.h * 0.45),
+        2.0,
         scr.x,
         scr.y,
-        scr.x + scr.w * 0.6,
-        scr.y + scr.h * 0.5,
-        Rgba(1.0, 1.0, 1.0, 0.06),
+        scr.x + scr.w * 0.55,
+        scr.y + scr.h * 0.45,
+        Rgba(1.0, 1.0, 1.0, 0.05),
         Rgba(1.0, 1.0, 1.0, 0.0),
     );
-    // Hardware key badges
+    // Hardware key badges matching active firmware page (main.c:handle_key_event)
+    let (k1_lbl, k2_lbl) = match page_idx {
+        1 => ("KEY1 切页", "KEY2 保持"),
+        2 => ("KEY1 切页", "KEY2 通道"),
+        3 => ("KEY1 下一项", "KEY2 修改"),
+        _ => ("KEY1 切页", "KEY2 子项"),
+    };
     let kw = (lr.w - 30.0) * 0.5;
     for (k, (lbl, down)) in [
-        ("KEY1 切页", live.is_some_and(|s| s.key1_down)),
-        ("KEY2 保持", live.is_some_and(|s| s.key2_down)),
+        (k1_lbl, live.is_some_and(|s| s.key1_down)),
+        (k2_lbl, live.is_some_and(|s| s.key2_down)),
     ]
     .iter()
     .enumerate()
     {
-        let kr = Rect::new(lr.x + 12.0 + k as f32 * (kw + 6.0), lr.y + hero_h - 30.0, kw, 20.0);
+        let kr = Rect::new(lr.x + 12.0 + k as f32 * (kw + 6.0), lr.y + hero_h - 27.0, kw, 19.0);
         g.fill_round(kr, 5.0, if *down { t.accent_soft } else { t.bg_surface_2 });
         g.stroke_round(kr.inset(0.5), 5.0, if *down { t.accent } else { t.border }, 1.0);
         g.text(lbl, kr, 10.0, 1, false, 1, if *down { t.accent } else { t.text_dim });
@@ -1790,5 +1805,584 @@ fn draw_toasts(app: &App, g: &mut Gfx, t: &Theme, w: f32, h: f32) {
         g.fill_round(Rect::new(r.x + 1.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, accent.with_a(a));
         g.text(&toast.msg, Rect::new(r.x + 14.0, r.y, r.w - 24.0, r.h), 11.5, 1, false, 0, t.text.with_a(a));
         y -= 8.0;
+    }
+}
+
+// ==================== Firmware ST7789V 320x172 LCD Mirror ====================
+
+struct LcdCanvas {
+    ox: f32,
+    oy: f32,
+    s: f32,
+}
+
+impl LcdCanvas {
+    fn new(scr: Rect, scale: f32) -> Self {
+        Self { ox: scr.x, oy: scr.y, s: scale }
+    }
+    fn rect(&self, x: f32, y: f32, w: f32, h: f32) -> Rect {
+        Rect::new(self.ox + x * self.s, self.oy + y * self.s, w * self.s, h * self.s)
+    }
+    fn fill(&self, g: &Gfx, x: f32, y: f32, w: f32, h: f32, c: Rgba) {
+        g.fill_rect(self.rect(x, y, w, h), c);
+    }
+    fn round_box(&self, g: &Gfx, x: f32, y: f32, w: f32, h: f32, r: f32, border: Rgba, fill: Rgba) {
+        let rr = self.rect(x, y, w, h);
+        let rad = r * self.s;
+        g.fill_round(rr, rad, fill);
+        g.stroke_round(rr.inset(0.5 * self.s), rad, border, (1.0 * self.s).max(0.75));
+    }
+    fn text(&self, g: &mut Gfx, txt: &str, x: f32, y: f32, w: f32, h: f32, px: f32, weight: u8, align: u8, c: Rgba) {
+        g.text(txt, self.rect(x, y, w, h), (px * self.s).max(5.5), weight, true, align, c);
+    }
+    fn pips(&self, g: &Gfx, ox: f32, oy: f32, active: u8) {
+        for i in 0u8..4 {
+            let dx = i as f32 * 9.0 + 3.0;
+            self.fill(g, ox + dx, oy + 1.0, 5.0, 2.0, lcd_col::MUTED_GRAY);
+        }
+        let px = ox + active.min(3) as f32 * 9.0;
+        self.fill(g, px, oy, 12.0, 4.0, lcd_col::CYAN);
+    }
+    fn checkbox(&self, g: &Gfx, x: f32, y: f32, checked: bool, col: Rgba) {
+        let rr = self.rect(x, y, 10.0, 10.0);
+        g.stroke_round(rr.inset(0.75 * self.s), 2.0 * self.s, col, (1.4 * self.s).max(0.8));
+        if checked {
+            self.fill(g, x + 3.0, y + 3.0, 4.0, 4.0, col);
+        }
+    }
+}
+
+/// Mirror of firmware `fmt_fixed_3` (ui_frme.c:11-39).
+fn lcd_fmt_fixed_3(mv_or_ma: u32) -> String {
+    let whole = (mv_or_ma / 1000).min(999);
+    let frac = mv_or_ma % 1000;
+    if whole >= 100 {
+        format!("{whole}.{}{}", (frac / 100) % 10, (frac / 10) % 10)
+    } else {
+        format!("{whole}.{frac:03}")
+    }
+}
+
+/// Mirror of firmware `fmt_power_mw` (ui_frme.c:41-75).
+fn lcd_fmt_power_mw(abs_mw: u32) -> String {
+    let whole = abs_mw / 1000;
+    let frac = abs_mw % 1000;
+    if whole >= 1000 {
+        format!("{}.{}", whole.min(9999), (frac / 100) % 10)
+    } else if whole >= 10 {
+        format!("{whole}.{:02}", frac / 10)
+    } else {
+        format!("{whole}.{frac:03}")
+    }
+}
+
+fn lcd_fmt_u_dec2(milli: u32) -> String {
+    let w = milli / 1000;
+    let f = (milli % 1000) / 10;
+    if w >= 10 {
+        format!("{}.{}", w.min(99), f / 10)
+    } else {
+        format!("{w}.{f:02}")
+    }
+}
+
+/// Mirror of firmware `fmt_energy` (ui_frme.c:96-105).
+fn lcd_fmt_energy(mah: u32, mwh: u32) -> String {
+    format!("{}Ah {}Wh", lcd_fmt_u_dec2(mah), lcd_fmt_u_dec2(mwh))
+}
+
+/// Mirror of firmware `fmt_temp` (ui_frme.c:107-120), integer-truncated toward zero.
+fn lcd_fmt_temp_c(temp_01c: i16) -> String {
+    let mut deg = (temp_01c as i32) / 10;
+    let neg = deg < 0;
+    if neg {
+        deg = -deg;
+    }
+    deg = deg.min(99);
+    if neg { format!("-{deg}°C") } else { format!("{deg}°C") }
+}
+
+/// Mirror of firmware `ui_fmt_resistance` + `to_ohm_display` (ui_frme.c:122-143, 576-592).
+fn lcd_fmt_resistance(r_mohm: u32, is_null: bool) -> String {
+    if is_null || r_mohm == 0 {
+        return "OPEN".into();
+    }
+    if r_mohm >= 1_000_000 {
+        let kohm = r_mohm / 1000;
+        format!("{}.{}kΩ", kohm / 1000, (kohm % 1000) / 100)
+    } else if r_mohm >= 1000 {
+        let whole = r_mohm / 1000;
+        let frac = (r_mohm % 1000) / 10;
+        if whole >= 100 {
+            format!("{whole}.{}Ω", frac / 10)
+        } else {
+            format!("{whole}.{frac:02}Ω")
+        }
+    } else {
+        format!("{r_mohm}mΩ")
+    }
+}
+
+/// Mirror of firmware `fmt_wave_val` for power channel `UI_WAVE_CH_P` (ui_frme.c:1394-1407).
+fn lcd_fmt_wave_p(mw: u32, with_unit: bool) -> String {
+    let w = mw / 1000;
+    let f = mw % 1000;
+    let suffix = if with_unit { "W" } else { "" };
+    if w >= 100 {
+        format!("{w}.{}{suffix}", f / 100)
+    } else {
+        format!("{w}.{:02}{suffix}", f / 10)
+    }
+}
+
+/// Mirror of firmware `ui_fmt_uptime` (ui_frme.c:145-151).
+fn lcd_fmt_uptime(seconds: u32) -> String {
+    let h = (seconds / 3600) % 100;
+    let m = (seconds / 60) % 60;
+    let s = seconds % 60;
+    format!("{h:02}:{m:02}:{s:02}")
+}
+
+/// Mirror of firmware `meter_engine.c:206-217` integer-truncated VP percentage.
+fn lcd_vp_pct(v_mv: u16, vp_min_mv: u16, vp_max_mv: u16) -> u8 {
+    if vp_max_mv <= vp_min_mv {
+        return 0;
+    }
+    if v_mv <= vp_min_mv {
+        0
+    } else if v_mv >= vp_max_mv {
+        100
+    } else {
+        (((v_mv as u32 - vp_min_mv as u32) * 100) / (vp_max_mv as u32 - vp_min_mv as u32)) as u8
+    }
+}
+
+fn lcd_effective_badge(app: &App) -> (&'static str, Rgba) {
+    let Some(s) = app.latest_live.as_ref() else {
+        return ("OFF", lcd_col::MUTED_GRAY);
+    };
+    let fl = s.flags;
+    let is_err = (fl & (flags::ERR_INA226 | flags::ERR_LM75) != 0)
+        || s.voltage_mv > 36_000
+        || s.current_ma.unsigned_abs() > 80_000
+        || s.temp_01c > 800;
+    if fl & flags::DISPLAY_HOLD != 0 {
+        ("HOLD", lcd_col::AMBER)
+    } else if is_err {
+        ("ERR", lcd_col::RED)
+    } else if fl & flags::OC != 0 {
+        ("OC", lcd_col::YELLOW)
+    } else if fl & flags::OV != 0 {
+        ("OV", lcd_col::YELLOW)
+    } else if fl & flags::OT != 0 {
+        ("OT", lcd_col::ORANGE)
+    } else {
+        ("RUN", lcd_col::GREEN)
+    }
+}
+
+fn lcd_temp_color(temp_01c: i16, otp_01c: i16) -> Rgba {
+    if temp_01c >= otp_01c {
+        lcd_col::RED
+    } else if temp_01c >= 500 {
+        lcd_col::ORANGE
+    } else {
+        lcd_col::WHITE
+    }
+}
+
+fn draw_lcd_mirror(app: &App, g: &mut Gfx, scr: Rect, scale: f32, page_idx: u8) {
+    let c = LcdCanvas::new(scr, scale);
+    g.push_clip(scr);
+    g.fill_rect(scr, lcd_col::BLACK);
+
+    match page_idx {
+        1 => draw_lcd_stats(app, g, &c),
+        2 => draw_lcd_wave(app, g, &c),
+        3 => draw_lcd_set(app, g, &c),
+        _ => draw_lcd_main(app, g, &c),
+    }
+
+    g.pop_clip();
+}
+
+fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    // Left channel capsules (ui_frme.c:979-986)
+    c.round_box(g, 8.0, 5.0, 66.0, 34.0, 7.0, lcd_col::ORANGE, lcd_col::NAVY_FILL);
+    c.text(g, "U/V", 8.0, 5.0, 66.0, 34.0, 15.5, 3, 1, lcd_col::WHITE);
+    c.round_box(g, 8.0, 44.0, 66.0, 34.0, 7.0, lcd_col::GREEN, lcd_col::NAVY_FILL);
+    c.text(g, "I/A", 8.0, 44.0, 66.0, 34.0, 15.5, 3, 1, lcd_col::WHITE);
+    c.round_box(g, 8.0, 83.0, 66.0, 34.0, 7.0, lcd_col::BLUE, lcd_col::NAVY_FILL);
+    c.text(g, "P/W", 8.0, 83.0, 66.0, 34.0, 15.5, 3, 1, lcd_col::WHITE);
+
+    // Right status tiles (ui_frme.c:988-990)
+    c.round_box(g, 252.0, 5.0, 60.0, 34.0, 7.0, lcd_col::TILE_EDGE, lcd_col::TILE_FILL);
+    c.round_box(g, 252.0, 44.0, 60.0, 34.0, 7.0, lcd_col::TILE_EDGE, lcd_col::TILE_FILL);
+    c.round_box(g, 252.0, 83.0, 60.0, 34.0, 7.0, lcd_col::TILE_EDGE, lcd_col::TILE_FILL);
+
+    // Dividers (ui_frme.c:999-1003)
+    c.fill(g, 8.0, 130.0, 304.0, 1.0, lcd_col::TILE_EDGE);
+    c.fill(g, 78.0, 135.0, 1.0, 30.0, lcd_col::TILE_EDGE);
+    c.fill(g, 198.0, 135.0, 1.0, 30.0, lcd_col::TILE_EDGE);
+    c.fill(g, 250.0, 135.0, 1.0, 30.0, lcd_col::TILE_EDGE);
+
+    let (b_txt, b_col) = lcd_effective_badge(app);
+    let flash_ok = app.device_info.as_ref().is_none_or(|d| d.flash_ok);
+
+    if let Some(s) = app.latest_live.as_ref() {
+        let fl = s.flags;
+        let is_null = fl & flags::DEADBAND_NULL != 0;
+        let is_rev = fl & flags::REV_CURRENT != 0;
+        let is_err = (fl & (flags::ERR_INA226 | flags::ERR_LM75) != 0)
+            || s.voltage_mv > 36_000
+            || s.current_ma.unsigned_abs() > 80_000
+            || s.temp_01c > 800;
+
+        let u_str = lcd_fmt_fixed_3(s.voltage_mv as u32);
+        let (i_str, p_str) = if is_null {
+            ("0.000".to_string(), "0.000".to_string())
+        } else {
+            (lcd_fmt_fixed_3(s.current_ma.unsigned_abs()), lcd_fmt_power_mw(s.power_mw.unsigned_abs()))
+        };
+        let u_col = if fl & flags::OV != 0 { lcd_col::YELLOW } else { lcd_col::WHITE };
+        let i_col = if is_null {
+            lcd_col::MUTED_GRAY
+        } else if fl & flags::OC != 0 {
+            lcd_col::YELLOW
+        } else if is_rev {
+            lcd_col::ORANGE
+        } else {
+            lcd_col::WHITE
+        };
+        let p_col = if is_err {
+            lcd_col::RED
+        } else if is_null {
+            lcd_col::MUTED_GRAY
+        } else {
+            lcd_col::WHITE
+        };
+
+        c.text(g, &u_str, 80.0, 5.0, 162.0, 34.0, 29.0, 3, 2, u_col);
+        c.text(g, &i_str, 80.0, 44.0, 162.0, 34.0, 29.0, 3, 2, i_col);
+        c.text(g, &p_str, 80.0, 83.0, 162.0, 34.0, 29.0, 3, 2, p_col);
+
+        // Tile 1: direction
+        let (t1, t1_col) = if is_null {
+            ("---", lcd_col::MUTED_GRAY)
+        } else if is_rev {
+            ("<<<", lcd_col::ORANGE)
+        } else {
+            (">>>", lcd_col::GREEN)
+        };
+        c.text(g, t1, 252.0, 5.0, 60.0, 34.0, 14.0, 3, 1, t1_col);
+
+        // Tile 2: USB connected
+        if app.connected {
+            c.text(g, "USB", 252.0, 44.0, 60.0, 34.0, 14.0, 3, 1, lcd_col::CYAN);
+        }
+
+        // Tile 3: Logger status (ui_frme.c:1116-1123)
+        let t3 = if !flash_ok || (fl & flags::ERR_FLASH != 0) {
+            Some(("NOFL", lcd_col::RED))
+        } else if fl & flags::LOG_PAUSED != 0 {
+            Some(("STOP", lcd_col::AMBER))
+        } else if fl & flags::LOG_ACTIVE != 0 {
+            Some(("REC", lcd_col::GREEN))
+        } else {
+            None
+        };
+        if let Some((txt, col)) = t3 {
+            c.text(g, txt, 252.0, 83.0, 60.0, 34.0, 13.0, 3, 1, col);
+        }
+
+        // VP bar with firmware solid color thresholds (ui_frme.c:1037-1038)
+        let vp = lcd_vp_pct(s.voltage_mv, app.cfg.vp_min_mv, app.cfg.vp_max_mv);
+        let vp_w = (304.0 * vp as f32 / 100.0).floor();
+        let vp_col = if vp >= 80 {
+            lcd_col::GREEN
+        } else if vp >= 30 {
+            lcd_col::CYAN
+        } else {
+            lcd_col::ORANGE
+        };
+        c.fill(g, 8.0, 122.0, 304.0, 4.0, lcd_col::GRID_DARK);
+        if vp_w > 0.0 {
+            c.fill(g, 8.0, 122.0, vp_w, 4.0, vp_col);
+        }
+
+        // Bottom strip
+        c.text(g, &format!("VP {vp}%"), 8.0, 136.0, 68.0, 18.0, 11.5, 2, 0, lcd_col::WHITE);
+        c.text(g, &lcd_fmt_energy(s.mah, s.mwh), 82.0, 137.0, 112.0, 26.0, 11.0, 2, 0, lcd_col::DIM_GRAY);
+        c.text(
+            g,
+            &lcd_fmt_temp_c(s.temp_01c),
+            200.0,
+            138.0,
+            49.0,
+            24.0,
+            13.0,
+            2,
+            1,
+            lcd_temp_color(s.temp_01c, app.cfg.otp_01c),
+        );
+    } else {
+        c.text(g, "--.---", 80.0, 5.0, 162.0, 34.0, 29.0, 3, 2, lcd_col::MUTED_GRAY);
+        c.text(g, "--.---", 80.0, 44.0, 162.0, 34.0, 29.0, 3, 2, lcd_col::MUTED_GRAY);
+        c.text(g, "--.---", 80.0, 83.0, 162.0, 34.0, 29.0, 3, 2, lcd_col::MUTED_GRAY);
+        c.text(g, "---", 252.0, 5.0, 60.0, 34.0, 14.0, 3, 1, lcd_col::MUTED_GRAY);
+        c.fill(g, 8.0, 122.0, 304.0, 4.0, lcd_col::GRID_DARK);
+        c.text(g, "VP --%", 8.0, 136.0, 68.0, 18.0, 11.5, 2, 0, lcd_col::MUTED_GRAY);
+        c.text(g, "0.00Ah 0.00Wh", 82.0, 137.0, 112.0, 26.0, 11.0, 2, 0, lcd_col::MUTED_GRAY);
+        c.text(g, "--°C", 200.0, 138.0, 49.0, 24.0, 13.0, 2, 1, lcd_col::MUTED_GRAY);
+    }
+
+    c.pips(g, 22.0, 160.0, 0);
+    c.round_box(g, 254.0, 137.0, 58.0, 26.0, 6.0, b_col, lcd_col::NAVY_FILL);
+    c.text(g, b_txt, 254.0, 137.0, 58.0, 26.0, 13.0, 3, 1, b_col);
+}
+
+fn draw_lcd_stats(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    let (b_txt, b_col) = lcd_effective_badge(app);
+    c.round_box(g, 8.0, 4.0, 58.0, 20.0, 5.0, lcd_col::CYAN, lcd_col::NAVY_FILL);
+    c.text(g, "STATS", 8.0, 4.0, 58.0, 20.0, 10.5, 2, 1, lcd_col::CYAN);
+
+    let up_s = app.latest_live.as_ref().map(|s| s.uptime_s as u32).unwrap_or(0);
+    c.text(g, &format!("TIME {}", lcd_fmt_uptime(up_s)), 74.0, 5.0, 132.0, 18.0, 10.5, 2, 0, lcd_col::DIM_GRAY);
+    c.round_box(g, 252.0, 4.0, 60.0, 20.0, 5.0, b_col, lcd_col::NAVY_FILL);
+    c.text(g, b_txt, 252.0, 4.0, 60.0, 20.0, 10.5, 3, 1, b_col);
+    c.fill(g, 8.0, 27.0, 304.0, 1.0, lcd_col::TILE_EDGE);
+
+    let has = app.stats.has;
+    let v_max = if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
+    let i_max = if has { format!("{}A", lcd_fmt_fixed_3((app.stats.i_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
+    let p_max = if has { format!("{}W", lcd_fmt_power_mw((app.stats.p_max.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
+    let v_min = if has { format!("{}V", lcd_fmt_fixed_3((app.stats.v_min.max(0.0) * 1000.0).round() as u32)) } else { "--".into() };
+    let p_avg_mw = if app.stats.cnt > 0 { ((app.stats.p_sum / app.stats.cnt as f64).max(0.0) * 1000.0).round() as u32 } else { 0 };
+    let p_avg = if has { format!("{}W", lcd_fmt_power_mw(p_avg_mw)) } else { "--".into() };
+    let r_load = app.latest_live.as_ref().map(|s| {
+        let is_null = s.flags & flags::DEADBAND_NULL != 0;
+        let abs_i = s.current_ma.unsigned_abs();
+        let r_mohm = if is_null || abs_i == 0 {
+            0
+        } else {
+            ((s.voltage_mv as u64 * 1000) / abs_i as u64).min(9_999_999) as u32
+        };
+        lcd_fmt_resistance(r_mohm, is_null)
+    }).unwrap_or_else(|| "OPEN".into());
+
+    let cards = [
+        (8.0, 31.0, "V MAX", lcd_col::ORANGE, v_max),
+        (111.0, 31.0, "I MAX", lcd_col::GREEN, i_max),
+        (214.0, 31.0, "P MAX", lcd_col::BLUE, p_max),
+        (8.0, 77.0, "V MIN", lcd_col::ORANGE_DIM, v_min),
+        (111.0, 77.0, "P AVG", lcd_col::CYAN, p_avg),
+        (214.0, 77.0, "R LOAD", lcd_col::PURPLE, r_load),
+    ];
+    for (x, y, label, col, val) in cards {
+        c.round_box(g, x, y, 98.0, 41.0, 6.0, col, lcd_col::CARD_FILL);
+        c.text(g, label, x + 8.0, y + 3.0, 82.0, 14.0, 10.5, 2, 0, col);
+        c.text(g, &val, x + 8.0, y + 18.0, 84.0, 19.0, 13.0, 3, 0, lcd_col::WHITE);
+    }
+
+    c.round_box(g, 8.0, 123.0, 304.0, 25.0, 5.0, lcd_col::TILE_EDGE, lcd_col::NAVY_FILL);
+    let energy = app.latest_live.as_ref().map(|s| lcd_fmt_energy(s.mah, s.mwh)).unwrap_or_else(|| "0.00Ah 0.00Wh".into());
+    let (tmax_s, tmax_col) = if app.stats.t_max.is_finite() {
+        let t01 = (app.stats.t_max * 10.0).round() as i16;
+        (lcd_fmt_temp_c(t01), lcd_temp_color(t01, app.cfg.otp_01c))
+    } else {
+        ("--°C".into(), lcd_col::WHITE)
+    };
+    c.text(g, &format!("{energy}  |  TMAX "), 14.0, 124.0, 206.0, 23.0, 10.5, 2, 2, lcd_col::WHITE);
+    c.text(g, &tmax_s, 220.0, 124.0, 86.0, 23.0, 10.5, 2, 0, tmax_col);
+
+    c.pips(g, 8.0, 159.0, 1);
+    c.text(g, "K1:PAGE  K1L:HOLD  K2L:RST", 96.0, 153.0, 216.0, 14.0, 10.0, 1, 2, lcd_col::MUTED_GRAY);
+}
+
+fn draw_lcd_wave(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    let (b_txt, b_col) = lcd_effective_badge(app);
+    c.round_box(g, 8.0, 4.0, 48.0, 20.0, 5.0, lcd_col::BLUE, lcd_col::NAVY_FILL);
+    c.text(g, "P/W", 8.0, 4.0, 48.0, 20.0, 10.5, 2, 1, lcd_col::BLUE);
+
+    let latest_mw = app.latest_live.as_ref().map(|s| s.power_mw.unsigned_abs()).unwrap_or(0);
+    c.text(g, &lcd_fmt_wave_p(latest_mw, true), 64.0, 5.0, 122.0, 18.0, 13.5, 3, 0, lcd_col::BLUE);
+    c.round_box(g, 194.0, 4.0, 50.0, 20.0, 5.0, lcd_col::TILE_EDGE, lcd_col::NAVY_FILL);
+    c.text(g, "12s", 194.0, 4.0, 50.0, 20.0, 10.5, 2, 1, lcd_col::WHITE);
+    c.round_box(g, 252.0, 4.0, 60.0, 20.0, 5.0, b_col, lcd_col::NAVY_FILL);
+    c.text(g, b_txt, 252.0, 4.0, 60.0, 20.0, 10.5, 3, 1, b_col);
+
+    // Outer plot frame (ui_frme.c:1458)
+    c.round_box(g, 8.0, 28.0, 304.0, 118.0, 6.0, lcd_col::TILE_EDGE, lcd_col::BLACK);
+
+    // Plot area: x=64, y=34, w=240, h=106 (ui_frme.c:249-252)
+    let (px, py, pw, ph) = (64.0, 34.0, 240.0, 106.0);
+    for gy in [0.0, ph * 0.25, ph * 0.5, ph * 0.75] {
+        c.fill(g, px, py + gy, pw, 1.0, lcd_col::GRID_DARK);
+    }
+    c.fill(g, px, py + ph - 1.0, pw, 1.0, lcd_col::TILE_EDGE);
+    for gx in [40.0, 80.0, 120.0, 160.0, 200.0] {
+        let mut yy = 0.0;
+        while yy < ph - 2.0 {
+            c.fill(g, px + gx, py + yy, 1.0, 2.0, lcd_col::GRID_DARK);
+            yy += 6.0;
+        }
+    }
+
+    // Last 120 samples (12s at 10Hz) matching UI_WAVE_LEN = 120
+    let start = app.live_points.len().saturating_sub(120);
+    let samples: Vec<u32> = app
+        .live_points
+        .iter()
+        .skip(start)
+        .map(|pt| (pt.p.abs() * 1000.0).round() as u32)
+        .collect();
+    let min_sp = 100u32; // 0.1 W
+    let (vmin, vmax) = if samples.is_empty() {
+        (0u32, min_sp)
+    } else {
+        let mut lo = u32::MAX;
+        let mut hi = 0u32;
+        for &v in &samples {
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        let raw_sp = hi.saturating_sub(lo);
+        if raw_sp < min_sp {
+            let mid = lo + raw_sp / 2;
+            let nlo = mid.saturating_sub(min_sp / 2);
+            (nlo, nlo + min_sp)
+        } else {
+            let pad = (raw_sp / 8).max(1);
+            (lo.saturating_sub(pad), hi.saturating_add(pad))
+        }
+    };
+    let span = vmax.saturating_sub(vmin).max(min_sp);
+    c.text(g, &lcd_fmt_wave_p(vmax, false), 11.0, 32.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
+    c.text(g, &lcd_fmt_wave_p(vmin + span / 2, false), 11.0, 79.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::MUTED_GRAY);
+    c.text(g, &lcd_fmt_wave_p(vmin, false), 11.0, 126.0, 49.0, 14.0, 9.5, 1, 2, lcd_col::DIM_GRAY);
+
+    if samples.len() >= 2 {
+        let n = samples.len();
+        let x_step = pw / 119.0;
+        let mut pts = Vec::with_capacity(n);
+        for (idx, &v) in samples.iter().enumerate() {
+            let xx = c.ox + (px + pw - (n - 1 - idx) as f32 * x_step) * c.s;
+            let norm = (v.saturating_sub(vmin) as f32 / span as f32).clamp(0.0, 1.0);
+            let yy = c.oy + (py + (ph - 3.0) - norm * (ph - 5.0)) * c.s;
+            pts.push((xx, yy));
+        }
+        let base_y = c.oy + (py + ph - 1.0) * c.s;
+        g.draw_spline(
+            &pts,
+            lcd_col::BLUE,
+            (1.3 * c.s).max(0.9),
+            Some((base_y, lcd_col::BLUE.with_a(0.22), lcd_col::BLUE.with_a(0.08))),
+            false,
+        );
+    }
+
+    c.pips(g, 8.0, 159.0, 2);
+    c.text(g, "K1:PAGE  K2:CH  K2L:TIME", 96.0, 153.0, 216.0, 14.0, 10.0, 1, 2, lcd_col::MUTED_GRAY);
+}
+
+fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
+    c.round_box(g, 8.0, 4.0, 58.0, 20.0, 5.0, lcd_col::CYAN, lcd_col::NAVY_FILL);
+    c.text(g, "SETUP", 8.0, 4.0, 58.0, 20.0, 10.5, 2, 1, lcd_col::CYAN);
+    c.text(
+        g,
+        if app.cfg_dirty { "*UNSAVED" } else { "SAVED" },
+        74.0,
+        5.0,
+        96.0,
+        18.0,
+        10.5,
+        2,
+        0,
+        if app.cfg_dirty { lcd_col::AMBER } else { lcd_col::GREEN },
+    );
+
+    let flash_ok = app.device_info.as_ref().is_none_or(|d| d.flash_ok)
+        && app.latest_live.as_ref().is_none_or(|s| s.flags & flags::ERR_FLASH == 0);
+    let ver = app.device_info.as_ref().map(|d| d.fw_version.as_str()).unwrap_or("--");
+    let hdr = if !flash_ok {
+        format!("{ver} NOFL{}", if app.connected { " USB" } else { "" })
+    } else if app.connected {
+        format!("{ver} USB")
+    } else {
+        ver.to_string()
+    };
+    c.text(g, &hdr, 174.0, 5.0, 138.0, 18.0, 10.5, 2, 2, if flash_ok { lcd_col::DIM_GRAY } else { lcd_col::RED });
+    c.fill(g, 8.0, 27.0, 304.0, 1.0, lcd_col::TILE_EDGE);
+
+    let log_paused = app.latest_live.as_ref().is_some_and(|s| s.flags & flags::LOG_PAUSED != 0);
+    let bl = app.cfg.backlight_pct.min(100);
+    let rows: [(&str, String, Rgba, Option<bool>); 7] = [
+        ("BACKLIGHT", format!("{bl}%"), lcd_col::ORANGE, None),
+        ("ROTATION", if app.cfg.lcd_rotation != 0 { "180°".into() } else { "0°".into() }, lcd_col::WHITE, None),
+        ("COLOR INV", if app.cfg.lcd_invert != 0 { "ON".into() } else { "OFF".into() }, if app.cfg.lcd_invert != 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.lcd_invert != 0)),
+        ("BOOT ANIM", if app.cfg.boot_anim_disable == 0 { "ON".into() } else { "OFF".into() }, if app.cfg.boot_anim_disable == 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.boot_anim_disable == 0)),
+        ("DATA LOG", if !flash_ok { "NO FLASH".into() } else if log_paused { "STOP".into() } else { "ON".into() }, if !flash_ok { lcd_col::RED } else if log_paused { lcd_col::AMBER } else { lcd_col::GREEN }, if flash_ok { Some(!log_paused) } else { None }),
+        ("RESET DATA", "PRESS K2".into(), lcd_col::CYAN, None),
+        ("SAVE & EXIT", "-> MAIN".into(), lcd_col::GREEN, None),
+    ];
+
+    for (r, (lbl, val, vcol, chk)) in rows.iter().enumerate() {
+        let y = 31.0 + r as f32 * 17.0;
+        let active = r == 0;
+        if active {
+            c.fill(g, 8.0, y, 295.0, 16.0, lcd_col::TILE_FILL);
+            c.fill(g, 8.0, y, 3.0, 16.0, lcd_col::CYAN);
+        }
+        c.text(g, lbl, 18.0, y, 114.0, 16.0, 10.0, 2, 0, if active { lcd_col::WHITE } else { lcd_col::DIM_GRAY });
+        if r == 0 {
+            c.fill(g, 136.0, y + 5.0, 108.0, 5.0, lcd_col::GRID_DARK);
+            let fw = (108.0 * bl as f32 / 100.0).floor();
+            if fw > 0.0 {
+                c.fill(g, 136.0, y + 5.0, fw, 5.0, lcd_col::ORANGE);
+            }
+        } else if let Some(on) = chk {
+            let chk_x = 297.0 - (val.len() as f32 * 7.0) - 16.0;
+            c.checkbox(g, chk_x, y + 3.0, *on, *vcol);
+        }
+        c.text(g, val, 214.0, y, 83.0, 16.0, 10.0, 2, 2, *vcol);
+    }
+
+    // Scrollbar (ui_frme.c:1726-1735)
+    c.fill(g, 309.0, 31.0, 1.0, 118.0, lcd_col::TILE_EDGE);
+    c.fill(g, 307.0, 31.0, 5.0, 1.0, lcd_col::TILE_EDGE);
+    c.fill(g, 307.0, 148.0, 5.0, 1.0, lcd_col::TILE_EDGE);
+    c.fill(g, 307.0, 31.0, 5.0, 118.0 / 7.0, lcd_col::CYAN);
+
+    c.pips(g, 8.0, 159.0, 3);
+    c.text(g, "K1:NEXT  K2:EDIT  K1L:EXIT", 96.0, 153.0, 216.0, 14.0, 10.0, 1, 2, lcd_col::MUTED_GRAY);
+}
+
+#[cfg(test)]
+mod lcd_tests {
+    use super::*;
+
+    #[test]
+    fn lcd_format_matches_firmware() {
+        assert_eq!(lcd_fmt_fixed_3(5_200), "5.200");
+        assert_eq!(lcd_fmt_fixed_3(24_150), "24.150");
+        assert_eq!(lcd_fmt_fixed_3(105_678), "105.67");
+        assert_eq!(lcd_fmt_power_mw(5_200), "5.200");
+        assert_eq!(lcd_fmt_power_mw(12_345), "12.34");
+        assert_eq!(lcd_fmt_power_mw(125_580), "125.58");
+        assert_eq!(lcd_fmt_power_mw(1_234_567), "1234.5");
+        assert_eq!(lcd_fmt_energy(1_234, 12_345), "1.23Ah 12.3Wh");
+        assert_eq!(lcd_fmt_temp_c(259), "25°C");
+        assert_eq!(lcd_fmt_temp_c(-35), "-3°C");
+        assert_eq!(lcd_fmt_resistance(0, true), "OPEN");
+        assert_eq!(lcd_fmt_resistance(450, false), "450mΩ");
+        assert_eq!(lcd_fmt_resistance(12_340, false), "12.34Ω");
+        assert_eq!(lcd_fmt_resistance(123_450, false), "123.4Ω");
+        assert_eq!(lcd_fmt_resistance(1_250_000, false), "1.2kΩ");
+        assert_eq!(lcd_fmt_wave_p(12_345, true), "12.34W");
+        assert_eq!(lcd_fmt_wave_p(125_580, false), "125.5");
+        assert_eq!(lcd_fmt_uptime(3661), "01:01:01");
+        assert_eq!(lcd_vp_pct(19_600, 10_000, 29_200), 50);
+        assert_eq!(lcd_vp_pct(9_000, 10_000, 29_200), 0);
+        assert_eq!(lcd_vp_pct(30_000, 10_000, 29_200), 100);
     }
 }

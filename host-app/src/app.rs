@@ -201,6 +201,7 @@ pub struct LiveStats {
     pub v_max: f32,
     pub i_max: f32,
     pub p_max: f32,
+    pub t_max: f32,
     pub p_sum: f64,
     pub cnt: u64,
 }
@@ -209,16 +210,18 @@ impl LiveStats {
     pub fn new() -> Self {
         Self {
             v_min: f32::INFINITY,
+            t_max: f32::NEG_INFINITY,
             ..Default::default()
         }
     }
-    pub fn push(&mut self, u: f32, i: f32, p: f32) {
+    pub fn push(&mut self, u: f32, i: f32, p: f32, t: f32) {
         self.has = true;
         if u < self.v_min { self.v_min = u; }
         if u > self.v_max { self.v_max = u; }
         if i.abs() > self.i_max { self.i_max = i.abs(); }
         if p.abs() > self.p_max { self.p_max = p.abs(); }
-        self.p_sum += p as f64;
+        if t > self.t_max { self.t_max = t; }
+        self.p_sum += p.abs() as f64;
         self.cnt += 1;
     }
 }
@@ -1048,7 +1051,7 @@ impl App {
         let u = s.voltage_v as f32;
         let i = s.current_a as f32;
         let p = s.power_w as f32;
-        self.stats.push(u, i, p);
+        self.stats.push(u, i, p, s.temp_c as f32);
         self.spark_u.push_back(u);
         self.spark_i.push_back(i);
         self.spark_p.push_back(p);
