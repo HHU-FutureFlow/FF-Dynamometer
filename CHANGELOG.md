@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-24
+
+### Added
+- **固件与上位机**：新增无源蜂鸣器驱动（`PB10` / `TIM3`）与 7 种音效预设、3 档音量、分项报警开关，并新增 `USB_CMD_BUZZER_TEST (0x23)` 试听指令与欠压（`UVP`）/过功率（`OPP`）报警阈值。
+- **上位机**：参数修改与保存新增固件版本一致性校验（`device_info.fw_version` 必须与上位机版本完全一致）；版本不匹配时锁定配置编辑控件、禁止 `CFG_SET` 写入（含协议终端手动发包）并在配置页顶部显示提示。
+
+### Changed
+- **固件存储优化**：`config_store` 升级为双 4 KB 扇区 × 64 槽位追加写模式（完全兼容 v1.4.1 单槽格式），跳过无变更重复写入与空白扇区擦除，并增加写后回读校验，将 Flash 擦写磨损降低约 64 倍。
+
+### Fixed
+- **固件**：`USB_CMD_CFG_SET` 保存配置成功后同步清除 `g_ui.cfg_dirty` 与 `USB_UI_META_CFG_DIRTY` 标志，避免板端仍显示 `*UNSAVED`。
+- **上位机**：补齐 `CfgUvp` / `CfgOpp` 输入框修改时的未保存状态标记。
+
 ## [1.4.1] - 2026-12-22
 
 ### Added
@@ -122,7 +135,8 @@
 ### Fixed
 - 清理固件死代码并统一头文件与注释规范
 
-[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.2...v1.4.0
 [1.3.2]: https://github.com/HHU-FutureFlow/FF-PowerMeter/compare/v1.3.1...v1.3.2

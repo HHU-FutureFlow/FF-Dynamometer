@@ -81,7 +81,7 @@
 #define BUZ_DIS_ERR            (1U << 6) /* Mute hard/sensor ERR alarm */
 
 /* Firmware version constant */
-#define FW_VERSION_U32  0x00010401UL /* v1.4.1 */
+#define FW_VERSION_U32  0x00010402UL /* v1.4.2 */
 #define BL_VERSION_U16  0x0100U      /* v1.0 */
 
 typedef struct __attribute__((packed)) {
