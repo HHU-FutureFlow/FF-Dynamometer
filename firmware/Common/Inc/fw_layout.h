@@ -27,6 +27,7 @@
 
 #define W25Q_CFG_A_ADDR            0x010000UL
 #define W25Q_CFG_B_ADDR            0x011000UL
+#define W25Q_CFG_SLOTS_PER_SECTOR  (W25Q_SECTOR_SIZE / sizeof(DeviceConfig_t))
 
 #define W25Q_LOG_START_ADDR        0x012000UL
 #define W25Q_LOG_SECTOR_COUNT      238U

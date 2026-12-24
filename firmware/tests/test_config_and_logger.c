@@ -9,6 +9,8 @@
 
 static uint8_t g_w25q[W25Q_TOTAL_SIZE];
 static int g_busy_polls = 0;
+static uint32_t g_erase_count = 0;
+static uint32_t g_prog_count = 0;
 
 static int sim_read(uint32_t addr, uint8_t *buf, size_t len) {
   if (addr + len > sizeof(g_w25q)) return -1;
@@ -23,6 +25,7 @@ static int sim_page_prog(uint32_t addr, const uint8_t *buf, size_t len) {
   for (size_t i = 0; i < len; i++) {
     g_w25q[addr + i] &= buf[i];
   }
+  g_prog_count++;
   return 0;
 }
 
@@ -30,6 +33,7 @@ static int sim_erase_start(uint32_t addr) {
   if ((addr % W25Q_SECTOR_SIZE) != 0 || addr + W25Q_SECTOR_SIZE > sizeof(g_w25q)) return -1;
   memset(&g_w25q[addr], 0xFF, W25Q_SECTOR_SIZE);
   g_busy_polls = 20; /* Simulate 20 poll cycles of erase WIP */
+  g_erase_count++;
   return 0;
 }
 
@@ -56,6 +60,8 @@ static const FlashDev_t g_sim_dev = {
 static void reset_flash(void) {
   memset(g_w25q, 0xFF, sizeof(g_w25q));
   g_busy_polls = 0;
+  g_erase_count = 0;
+  g_prog_count = 0;
 }
 
 int main(void) {
@@ -93,11 +99,23 @@ int main(void) {
   TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
   while (sim_is_busy()) {}
   uint32_t seq1 = cfg.seq;
+  /* First write on virgin sector A must skip erase and use slot 0 */
+  TEST_ASSERT_EQ_U32(g_erase_count, 0U);
+  TEST_ASSERT_EQ_U32(g_prog_count, 1U);
 
+  /* Saving identical payload must perform zero Flash writes and zero erases */
+  TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
+  TEST_ASSERT_EQ_U32(cfg.seq, seq1);
+  TEST_ASSERT_EQ_U32(g_erase_count, 0U);
+  TEST_ASSERT_EQ_U32(g_prog_count, 1U);
+
+  /* Second changed save appends to slot 1 inside sector A (still 0 erases!) */
   cfg.backlight_pct = 42U;
   TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
   while (sim_is_busy()) {}
   TEST_ASSERT(cfg.seq == seq1 + 1U);
+  TEST_ASSERT_EQ_U32(g_erase_count, 0U);
+  TEST_ASSERT_EQ_U32(g_prog_count, 2U);
 
   DeviceConfig_t cfg2;
   TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg2), 0);
@@ -113,11 +131,63 @@ int main(void) {
   TEST_ASSERT_EQ_U32(cfg2.buzzer_sound, 3U);
   TEST_ASSERT_EQ_U32(cfg2.buzzer_volume, 2U);
 
-  /* Corrupt newer sector (B when seq=2) -> must fall back to A (backlight=75) */
-  g_w25q[W25Q_CFG_B_ADDR + 10U] ^= 0xFFU;
+  /* Corrupt newer slot (slot 1 in A when seq=2) -> must fall back to slot 0 (backlight=75) */
+  g_w25q[W25Q_CFG_A_ADDR + sizeof(DeviceConfig_t) + 10U] ^= 0xFFU;
   TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg2), 0);
   TEST_ASSERT_EQ_U32(cfg2.backlight_pct, 75U);
   TEST_ASSERT_EQ_U32(cfg2.boot_anim_disable, 1U);
+
+  /* Next save skips torn slot 1 and writes cleanly to slot 2 without erasing */
+  cfg2.backlight_pct = 33U;
+  TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg2), 0);
+  TEST_ASSERT_EQ_U32(g_erase_count, 0U);
+  TEST_ASSERT_EQ_U32(g_prog_count, 3U);
+  DeviceConfig_t cfg_check;
+  TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg_check), 0);
+  TEST_ASSERT_EQ_U32(cfg_check.backlight_pct, 33U);
+  TEST_ASSERT_EQ_U32(cfg_check.seq, 2U);
+
+  /* Fill remaining slots of sector A (slots 3..63) + roll over to virgin B (0 erases)
+   * + fill B (slots 1..63) + wrap back to A (exactly 1 erase!) */
+  reset_flash();
+  config_defaults(&cfg);
+  uint32_t expected_total = (W25Q_CFG_SLOTS_PER_SECTOR * 2U) + 1U; /* 129 writes */
+  for (uint32_t i = 0U; i < expected_total; i++) {
+    cfg.backlight_pct = (uint8_t)((i % 100U) + 1U);
+    TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
+  }
+  TEST_ASSERT_EQ_U32(g_prog_count, expected_total);
+  TEST_ASSERT_EQ_U32(g_erase_count, 1U); /* Only 1 erase across 129 distinct saves! */
+  TEST_ASSERT_EQ_U32(cfg.seq, expected_total);
+  TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg2), 0);
+  TEST_ASSERT_EQ_U32(cfg2.seq, expected_total);
+  TEST_ASSERT_EQ_U32(cfg2.backlight_pct, (uint8_t)(((expected_total - 1U) % 100U) + 1U));
+
+  /* Upgrade compatibility: legacy v1.4.1 single-slot A/B layout (seq 5 in A, seq 6 in B) */
+  reset_flash();
+  DeviceConfig_t leg_a, leg_b;
+  config_defaults(&leg_a);
+  leg_a.seq = 5U;
+  leg_a.backlight_pct = 20U;
+  leg_a.crc32 = fw_crc32((const uint8_t *)&leg_a, offsetof(DeviceConfig_t, crc32));
+  config_defaults(&leg_b);
+  leg_b.seq = 6U;
+  leg_b.backlight_pct = 88U;
+  leg_b.crc32 = fw_crc32((const uint8_t *)&leg_b, offsetof(DeviceConfig_t, crc32));
+  memcpy(&g_w25q[W25Q_CFG_A_ADDR], &leg_a, sizeof(leg_a));
+  memcpy(&g_w25q[W25Q_CFG_B_ADDR], &leg_b, sizeof(leg_b));
+  TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg2), 0);
+  TEST_ASSERT_EQ_U32(cfg2.seq, 6U);
+  TEST_ASSERT_EQ_U32(cfg2.backlight_pct, 88U);
+  cfg2.backlight_pct = 91U;
+  TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg2), 0);
+  TEST_ASSERT_EQ_U32(cfg2.seq, 7U);
+  TEST_ASSERT_EQ_U32(g_erase_count, 0U); /* Appends to B slot 1 without erasing */
+  /* Corrupt newer B slot 1 -> falls back cleanly to legacy B slot 0 (backlight=88) */
+  g_w25q[W25Q_CFG_B_ADDR + sizeof(DeviceConfig_t) + 12U] ^= 0xFFU;
+  TEST_ASSERT_EQ_I32(config_load(&g_sim_dev, &cfg_check), 0);
+  TEST_ASSERT_EQ_U32(cfg_check.seq, 6U);
+  TEST_ASSERT_EQ_U32(cfg_check.backlight_pct, 88U);
 
   /* 2. HistLogger: blank boot, push 20 samples, flush, read_seq */
   reset_flash();
