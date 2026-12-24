@@ -193,6 +193,8 @@ static void handle_frame(UsbProto_t *p) {
       if (config_save(p->ops.flash, &tmp) != 0) goto flash_err;
       *p->ops.cfg = tmp;
       if (p->ops.apply_cfg) p->ops.apply_cfg(p->ops.cfg);
+      p->ui_meta &= (uint8_t)(~USB_UI_META_CFG_DIRTY);
+      if (p->ops.on_cfg_saved) p->ops.on_cfg_saved();
       break;
     }
 

@@ -71,6 +71,13 @@ static void proto_apply_cfg(const DeviceConfig_t *cfg) {
   st7789_set_backlight(cfg->backlight_pct);
 }
 
+static void sync_usb_ui_mirror(void);
+
+static void proto_on_cfg_saved(void) {
+  g_ui.cfg_dirty = false;
+  sync_usb_ui_mirror();
+}
+
 static void proto_energy_reset(void) {
   meter_reset_stats(&g_meter);
   ui_frme_wave_clear();
@@ -262,6 +269,7 @@ int main(void) {
       .tx_is_busy = usb_cdc_tx_is_busy,
       .get_live = proto_get_live,
       .apply_cfg = proto_apply_cfg,
+      .on_cfg_saved = proto_on_cfg_saved,
       .energy_reset = proto_energy_reset,
       .buzzer_test = proto_buzzer_test,
       .request_reset = proto_request_reset,

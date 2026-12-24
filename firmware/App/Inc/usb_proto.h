@@ -67,6 +67,7 @@ typedef struct {
   bool (*tx_is_busy)(void);
   void (*get_live)(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t *keys_raw);
   void (*apply_cfg)(const DeviceConfig_t *cfg);
+  void (*on_cfg_saved)(void);
   void (*energy_reset)(void);
   void (*buzzer_test)(uint8_t sound_id, uint8_t volume);
   void (*request_reset)(void);

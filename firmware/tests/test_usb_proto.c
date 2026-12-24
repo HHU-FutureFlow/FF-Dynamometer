@@ -15,6 +15,7 @@ static size_t  g_tx_len = 0;
 static bool    g_reset_called = false;
 static bool    g_energy_reset_called = false;
 static bool    g_buz_test_called = false;
+static bool    g_cfg_saved_called = false;
 static uint8_t g_buz_test_snd = 0xFFU;
 static uint8_t g_buz_test_vol = 0xFFU;
 static DeviceConfig_t g_cfg;
@@ -68,6 +69,10 @@ static void mock_get_live(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t
 
 static void mock_apply_cfg(const DeviceConfig_t *cfg) {
   g_cfg = *cfg;
+}
+
+static void mock_on_cfg_saved(void) {
+  g_cfg_saved_called = true;
 }
 
 static void mock_energy_reset(void) {
@@ -131,6 +136,7 @@ int main(void) {
       .tx_is_busy = mock_tx_is_busy,
       .get_live = mock_get_live,
       .apply_cfg = mock_apply_cfg,
+      .on_cfg_saved = mock_on_cfg_saved,
       .energy_reset = mock_energy_reset,
       .buzzer_test = mock_buzzer_test,
       .request_reset = mock_request_reset,
@@ -204,11 +210,14 @@ int main(void) {
 
   /* 4. CFG_SET valid & invalid length */
   g_tx_len = 0U;
+  g_cfg_saved_called = false;
   uint8_t bad_cfg[10] = {0};
   n = build_frame(USB_CMD_CFG_SET, bad_cfg, 10U, pkt);
   usb_proto_feed_rx(&proto, pkt, n);
   usb_proto_poll(&proto);
   TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_BAD_PARAM);
+  TEST_ASSERT(!g_cfg_saved_called);
+  TEST_ASSERT((proto.ui_meta & USB_UI_META_CFG_DIRTY) != 0U);
 
   g_tx_len = 0U;
   DeviceConfig_t new_cfg = g_cfg;
@@ -222,6 +231,8 @@ int main(void) {
   usb_proto_feed_rx(&proto, pkt, n);
   usb_proto_poll(&proto);
   TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  TEST_ASSERT(g_cfg_saved_called);
+  TEST_ASSERT((proto.ui_meta & USB_UI_META_CFG_DIRTY) == 0U);
   TEST_ASSERT_EQ_U32(g_cfg.backlight_pct, 55U);
   TEST_ASSERT_EQ_U32(g_cfg.boot_anim_disable, 1U);
   TEST_ASSERT_EQ_U32(g_cfg.boot_anim_flags, BOOT_ANIM_DIS_CURTAIN);
