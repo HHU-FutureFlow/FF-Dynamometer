@@ -67,7 +67,9 @@ pub enum FieldId {
     CfgIg,
     CfgIo,
     CfgOvp,
+    CfgUvp,
     CfgOcp,
+    CfgOpp,
     CfgOtp,
     CfgVpMin,
     CfgVpMax,
@@ -123,6 +125,11 @@ pub enum Action {
     CfgToggleUiList,
     CfgToggleUiToast,
     CfgSetAnimSpeed(u8),
+    CfgToggleBuzzerMaster,
+    CfgToggleBuzzerFlag(u8),
+    CfgSetBuzzerSound(u8),
+    CfgSetBuzzerVolume(u8),
+    BuzzerTest,
     OtaPane(u8), // 0=fw 1=app
     FwCheck,
     FwDownload,
@@ -233,6 +240,7 @@ pub const MANUAL_CMDS: &[(u8, &str)] = &[
     (0x10, "0x10 日志信息"),
     (0x20, "0x20 读取配置"),
     (0x22, "0x22 清零统计"),
+    (0x23, "0x23 蜂鸣器试听"),
 ];
 
 pub struct App {
@@ -290,6 +298,13 @@ pub struct App {
     pub tgl_ui_slide: Spring,
     pub tgl_ui_list: Spring,
     pub tgl_ui_toast: Spring,
+    pub tgl_buz: Spring,
+    pub tgl_buz_ov: Spring,
+    pub tgl_buz_uv: Spring,
+    pub tgl_buz_oc: Spring,
+    pub tgl_buz_op: Spring,
+    pub tgl_buz_ot: Spring,
+    pub tgl_buz_err: Spring,
     pub tgl_auto: Spring,
     pub tgl_hide: Spring,
     pub tgl_smooth: Spring,
@@ -450,6 +465,13 @@ impl App {
             tgl_ui_slide: Spring::new(1.0, 340.0, 26.0),
             tgl_ui_list: Spring::new(1.0, 340.0, 26.0),
             tgl_ui_toast: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_ov: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_uv: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_oc: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_op: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_ot: Spring::new(1.0, 340.0, 26.0),
+            tgl_buz_err: Spring::new(1.0, 340.0, 26.0),
             tgl_auto: Spring::new(if auto_on { 1.0 } else { 0.0 }, 340.0, 26.0),
             tgl_hide: Spring::new(1.0, 340.0, 26.0),
             tgl_smooth: Spring::new(1.0, 340.0, 26.0),
@@ -529,7 +551,9 @@ impl App {
                 (FieldId::CfgIg, "1000000".into()),
                 (FieldId::CfgIo, "0".into()),
                 (FieldId::CfgOvp, "34.0".into()),
+                (FieldId::CfgUvp, "0.0".into()),
                 (FieldId::CfgOcp, "30.0".into()),
+                (FieldId::CfgOpp, "1000.0".into()),
                 (FieldId::CfgOtp, "60.0".into()),
                 (FieldId::CfgVpMin, "10.0".into()),
                 (FieldId::CfgVpMax, "29.2".into()),
@@ -665,6 +689,13 @@ impl App {
             || self.tgl_ui_slide.active()
             || self.tgl_ui_list.active()
             || self.tgl_ui_toast.active()
+            || self.tgl_buz.active()
+            || self.tgl_buz_ov.active()
+            || self.tgl_buz_uv.active()
+            || self.tgl_buz_oc.active()
+            || self.tgl_buz_op.active()
+            || self.tgl_buz_ot.active()
+            || self.tgl_buz_err.active()
             || self.tgl_auto.active()
             || self.tgl_hide.active()
             || self.tgl_smooth.active()
@@ -720,6 +751,13 @@ impl App {
         active |= self.tgl_ui_slide.step(dt);
         active |= self.tgl_ui_list.step(dt);
         active |= self.tgl_ui_toast.step(dt);
+        active |= self.tgl_buz.step(dt);
+        active |= self.tgl_buz_ov.step(dt);
+        active |= self.tgl_buz_uv.step(dt);
+        active |= self.tgl_buz_oc.step(dt);
+        active |= self.tgl_buz_op.step(dt);
+        active |= self.tgl_buz_ot.step(dt);
+        active |= self.tgl_buz_err.step(dt);
         active |= self.tgl_auto.step(dt);
         active |= self.tgl_hide.step(dt);
         active |= self.tgl_smooth.step(dt);
@@ -1178,7 +1216,9 @@ impl App {
         *self.field_mut(FieldId::CfgIg) = cfg.i_gain_ppm.to_string();
         *self.field_mut(FieldId::CfgIo) = cfg.i_offset_ma.to_string();
         *self.field_mut(FieldId::CfgOvp) = format!("{:.1}", cfg.ovp_mv as f32 / 1000.0);
+        *self.field_mut(FieldId::CfgUvp) = format!("{:.1}", cfg.uvp_mv as f32 / 1000.0);
         *self.field_mut(FieldId::CfgOcp) = format!("{:.1}", cfg.ocp_ma as f32 / 1000.0);
+        *self.field_mut(FieldId::CfgOpp) = format!("{:.1}", cfg.opp_mw as f32 / 1000.0);
         *self.field_mut(FieldId::CfgOtp) = format!("{:.1}", cfg.otp_01c as f32 / 10.0);
         *self.field_mut(FieldId::CfgVpMin) = format!("{:.1}", cfg.vp_min_mv as f32 / 1000.0);
         *self.field_mut(FieldId::CfgVpMax) = format!("{:.1}", cfg.vp_max_mv as f32 / 1000.0);
@@ -1200,6 +1240,15 @@ impl App {
         self.tgl_ui_slide.target = if u & uf::DIS_SLIDE == 0 { 1.0 } else { 0.0 };
         self.tgl_ui_list.target = if u & uf::DIS_LIST == 0 { 1.0 } else { 0.0 };
         self.tgl_ui_toast.target = if u & uf::DIS_TOAST == 0 { 1.0 } else { 0.0 };
+        use protocol::buzzer_flags as bf;
+        let b = self.cfg.buzzer_flags;
+        self.tgl_buz.target = if b & bf::DIS_ALL == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_ov.target = if b & bf::DIS_OV == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_uv.target = if b & bf::DIS_UV == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_oc.target = if b & bf::DIS_OC == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_op.target = if b & bf::DIS_OP == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_ot.target = if b & bf::DIS_OT == 0 { 1.0 } else { 0.0 };
+        self.tgl_buz_err.target = if b & bf::DIS_ERR == 0 { 1.0 } else { 0.0 };
     }
 
     pub fn read_cfg_from_fields(&self) -> DeviceConfig {
@@ -1209,8 +1258,10 @@ impl App {
             v_offset_mv: self.field(FieldId::CfgVo).parse::<i32>().unwrap_or(0),
             i_gain_ppm: self.field(FieldId::CfgIg).parse::<u32>().unwrap_or(1_000_000).max(1),
             i_offset_ma: self.field(FieldId::CfgIo).parse::<i32>().unwrap_or(0),
-            ovp_mv: (self.field(FieldId::CfgOvp).parse::<f32>().unwrap_or(34.0) * 1000.0).round() as u32,
-            ocp_ma: (self.field(FieldId::CfgOcp).parse::<f32>().unwrap_or(30.0) * 1000.0).round() as u32,
+            ovp_mv: (self.field(FieldId::CfgOvp).parse::<f32>().unwrap_or(34.0).max(0.0) * 1000.0).round() as u32,
+            uvp_mv: (self.field(FieldId::CfgUvp).parse::<f32>().unwrap_or(0.0).clamp(0.0, 65.535) * 1000.0).round() as u16,
+            ocp_ma: (self.field(FieldId::CfgOcp).parse::<f32>().unwrap_or(30.0).max(0.0) * 1000.0).round() as u32,
+            opp_mw: (self.field(FieldId::CfgOpp).parse::<f32>().unwrap_or(1000.0).max(0.0) * 1000.0).round() as u32,
             otp_01c: (self.field(FieldId::CfgOtp).parse::<f32>().unwrap_or(60.0) * 10.0).round() as i16,
             vp_min_mv: (self.field(FieldId::CfgVpMin).parse::<f32>().unwrap_or(10.0) * 1000.0).round() as u16,
             vp_max_mv: (self.field(FieldId::CfgVpMax).parse::<f32>().unwrap_or(29.2) * 1000.0).round() as u16,
@@ -1691,6 +1742,42 @@ impl App {
                     self.cfg_dirty = true;
                 }
             }
+            Action::CfgToggleBuzzerMaster => {
+                self.cfg.buzzer_flags ^= protocol::buzzer_flags::DIS_ALL;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgToggleBuzzerFlag(bit) => {
+                self.cfg.buzzer_flags ^= bit;
+                self.sync_anim_springs();
+                self.cfg_dirty = true;
+            }
+            Action::CfgSetBuzzerSound(v) => {
+                if v <= protocol::buzzer_sound::HI_LO {
+                    self.cfg.buzzer_sound = v;
+                    self.cfg_dirty = true;
+                }
+            }
+            Action::CfgSetBuzzerVolume(v) => {
+                if v <= protocol::buzzer_volume::HIGH {
+                    self.cfg.buzzer_volume = v;
+                    self.cfg_dirty = true;
+                }
+            }
+            Action::BuzzerTest => {
+                if !self.connected { return; }
+                let snd = self.cfg.buzzer_sound;
+                let vol = self.cfg.buzzer_volume;
+                let ser = self.serial.clone();
+                let name = protocol::buzzer_sound::NAMES.get(snd as usize).copied().unwrap_or("默认");
+                self.push_toast(&format!("试听音效: {name}"), 1);
+                self.spawn_bg(move |q, ep, h| {
+                    let r = ser.send_command(protocol::cmd::BUZZER_TEST, &[snd, vol], 1000);
+                    if let Err(e) = r {
+                        push_ev(&q, &ep, h, BgEvent::Serial(SerialEvent::Log(format!("蜂鸣器试听失败: {e}"))));
+                    }
+                });
+            }
             Action::OtaPane(p) => {
                 self.ota_pane = p;
                 self.ota_seg.target = p as f32;
@@ -1963,6 +2050,11 @@ pub fn default_config() -> DeviceConfig {
         ui_anim_flags: 0,
         anim_speed: 0,
         boot_anim_hold: 0,
+        uvp_mv: 0,
+        opp_mw: 1_000_000,
+        buzzer_flags: 0,
+        buzzer_sound: 0,
+        buzzer_volume: 0,
         crc32: 0,
     }
 }

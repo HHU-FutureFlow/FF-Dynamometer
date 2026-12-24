@@ -19,6 +19,7 @@ pub mod cmd {
     pub const CFG_GET: u8 = 0x20;
     pub const CFG_SET: u8 = 0x21;
     pub const ENERGY_RESET: u8 = 0x22;
+    pub const BUZZER_TEST: u8 = 0x23;
     pub const OTA_BEGIN: u8 = 0x30;
     pub const OTA_DATA: u8 = 0x31;
     pub const OTA_COMMIT: u8 = 0x32;
@@ -54,6 +55,46 @@ pub mod boot_anim_hold {
     pub const NORMAL: u8 = 0;
     pub const SHORT: u8 = 1;
     pub const LONG: u8 = 2;
+}
+
+pub mod buzzer_flags {
+    pub const DIS_ALL: u8 = 1 << 0;
+    pub const DIS_OV: u8 = 1 << 1;
+    pub const DIS_UV: u8 = 1 << 2;
+    pub const DIS_OC: u8 = 1 << 3;
+    pub const DIS_OP: u8 = 1 << 4;
+    pub const DIS_OT: u8 = 1 << 5;
+    pub const DIS_ERR: u8 = 1 << 6;
+}
+
+pub mod buzzer_sound {
+    pub const DOUBLE: u8 = 0;
+    #[allow(dead_code)]
+    pub const CONTINUOUS: u8 = 1;
+    #[allow(dead_code)]
+    pub const SIREN: u8 = 2;
+    #[allow(dead_code)]
+    pub const CHIRP: u8 = 3;
+    #[allow(dead_code)]
+    pub const PULSE: u8 = 4;
+    #[allow(dead_code)]
+    pub const SOS: u8 = 5;
+    pub const HI_LO: u8 = 6;
+    pub const NAMES: [&str; 7] = [
+        "双哔经典",
+        "急促连鸣",
+        "警报滑音",
+        "三连升调",
+        "舒缓脉冲",
+        "SOS 求救",
+        "高低双音",
+    ];
+}
+
+pub mod buzzer_volume {
+    pub const NORMAL: u8 = 0;
+    pub const LOW: u8 = 1;
+    pub const HIGH: u8 = 2;
 }
 
 pub mod toast_code {
@@ -401,7 +442,7 @@ pub fn decode_live(payload: &[u8]) -> Result<LiveSample, String> {
             sub & 0x03,
             (sub >> 2) & 0x03,
             (sub & 0x10) != 0,
-            ((sub >> 5) & 0x07).min(6),
+            ((sub >> 5) & 0x07).min(7),
             (meta & ui_meta::CFG_DIRTY) != 0,
             (meta & ui_meta::TOAST_ACTIVE) != 0,
             (meta & ui_meta::LOG_PAUSED) != 0,
@@ -598,6 +639,16 @@ pub struct DeviceConfig {
     #[serde(default)]
     pub boot_anim_hold: u8,
     #[serde(default)]
+    pub uvp_mv: u16,
+    #[serde(default)]
+    pub opp_mw: u32,
+    #[serde(default)]
+    pub buzzer_flags: u8,
+    #[serde(default)]
+    pub buzzer_sound: u8,
+    #[serde(default)]
+    pub buzzer_volume: u8,
+    #[serde(default)]
     pub crc32: u32,
 }
 
@@ -658,6 +709,11 @@ pub fn decode_config(payload: &[u8]) -> Result<DeviceConfig, String> {
         ui_anim_flags: b[48],
         anim_speed: if b[49] <= anim_speed::SLOW { b[49] } else { anim_speed::NORMAL },
         boot_anim_hold: if b[50] <= boot_anim_hold::LONG { b[50] } else { boot_anim_hold::NORMAL },
+        uvp_mv: read_u16_le(b, 51),
+        opp_mw: read_u32_le(b, 53),
+        buzzer_flags: b[57],
+        buzzer_sound: if b[58] <= buzzer_sound::HI_LO { b[58] } else { buzzer_sound::DOUBLE },
+        buzzer_volume: if b[59] <= buzzer_volume::HIGH { b[59] } else { buzzer_volume::NORMAL },
         crc32: read_u32_le(b, 60),
     })
 }
@@ -685,6 +741,11 @@ pub fn encode_config(cfg: &DeviceConfig) -> [u8; 64] {
     b[48] = cfg.ui_anim_flags;
     b[49] = if cfg.anim_speed <= anim_speed::SLOW { cfg.anim_speed } else { anim_speed::NORMAL };
     b[50] = if cfg.boot_anim_hold <= boot_anim_hold::LONG { cfg.boot_anim_hold } else { boot_anim_hold::NORMAL };
+    b[51..53].copy_from_slice(&cfg.uvp_mv.to_le_bytes());
+    b[53..57].copy_from_slice(&cfg.opp_mw.to_le_bytes());
+    b[57] = cfg.buzzer_flags;
+    b[58] = if cfg.buzzer_sound <= buzzer_sound::HI_LO { cfg.buzzer_sound } else { buzzer_sound::DOUBLE };
+    b[59] = if cfg.buzzer_volume <= buzzer_volume::HIGH { cfg.buzzer_volume } else { buzzer_volume::NORMAL };
     let crc = crc32_ieee(&b[0..60]);
     b[60..64].copy_from_slice(&crc.to_le_bytes());
     b
@@ -757,6 +818,11 @@ mod tests {
             ui_anim_flags: ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST,
             anim_speed: anim_speed::FAST,
             boot_anim_hold: boot_anim_hold::SHORT,
+            uvp_mv: 10_500,
+            opp_mw: 250_000,
+            buzzer_flags: buzzer_flags::DIS_UV | buzzer_flags::DIS_OT,
+            buzzer_sound: buzzer_sound::SIREN,
+            buzzer_volume: buzzer_volume::HIGH,
             crc32: 0,
         };
         let enc = encode_config(&cfg);
@@ -765,6 +831,11 @@ mod tests {
         assert_eq!(enc[48], ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST);
         assert_eq!(enc[49], anim_speed::FAST);
         assert_eq!(enc[50], boot_anim_hold::SHORT);
+        assert_eq!(u16::from_le_bytes([enc[51], enc[52]]), 10_500);
+        assert_eq!(u32::from_le_bytes([enc[53], enc[54], enc[55], enc[56]]), 250_000);
+        assert_eq!(enc[57], buzzer_flags::DIS_UV | buzzer_flags::DIS_OT);
+        assert_eq!(enc[58], buzzer_sound::SIREN);
+        assert_eq!(enc[59], buzzer_volume::HIGH);
         let mut with_status = vec![0u8];
         with_status.extend_from_slice(&enc);
         let dec = decode_config(&with_status).unwrap();
@@ -774,6 +845,11 @@ mod tests {
         assert_eq!(dec.ui_anim_flags, ui_anim_flags::DIS_WIPE | ui_anim_flags::DIS_TOAST);
         assert_eq!(dec.anim_speed, anim_speed::FAST);
         assert_eq!(dec.boot_anim_hold, boot_anim_hold::SHORT);
+        assert_eq!(dec.uvp_mv, 10_500);
+        assert_eq!(dec.opp_mw, 250_000);
+        assert_eq!(dec.buzzer_flags, buzzer_flags::DIS_UV | buzzer_flags::DIS_OT);
+        assert_eq!(dec.buzzer_sound, buzzer_sound::SIREN);
+        assert_eq!(dec.buzzer_volume, buzzer_volume::HIGH);
         assert_eq!(dec.ovp_mv, 28_500);
         assert_eq!(dec.otp_01c, 550);
         assert_eq!(dec.v_offset_mv, -12);

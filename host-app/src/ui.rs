@@ -16,6 +16,8 @@ mod flags {
     pub const DEADBAND_NULL: u16 = 1 << 9;
     pub const DISPLAY_HOLD: u16 = 1 << 10;
     pub const LOG_PAUSED: u16 = 1 << 11;
+    pub const UV: u16 = 1 << 12;
+    pub const OP: u16 = 1 << 13;
 }
 
 /// Exact RGB565 -> sRGB palette mirrored from firmware `st7789.h`.
@@ -572,8 +574,14 @@ fn collect_firmware_alarms(app: &App) -> (Vec<&'static str>, bool) {
     if fl & flags::OV != 0 {
         items.push("过压报警 (OV)");
     }
+    if fl & flags::UV != 0 {
+        items.push("欠压报警 (UV)");
+    }
     if fl & flags::OC != 0 {
         items.push("过流报警 (OC)");
+    }
+    if fl & flags::OP != 0 {
+        items.push("过功率报警 (OP)");
     }
     if fl & flags::OT != 0 {
         items.push("过温报警 (OT)");
@@ -813,13 +821,15 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let flag_defs = [
         ("ERR", has_err_flag, t.err, t.err_bg),
         ("OV", fl & flags::OV != 0, t.warn, t.warn_bg),
+        ("UV", fl & flags::UV != 0, t.warn, t.warn_bg),
         ("OC", fl & flags::OC != 0, t.warn, t.warn_bg),
+        ("OP", fl & flags::OP != 0, t.warn, t.warn_bg),
         ("OT", fl & flags::OT != 0, t.warn, t.warn_bg),
         ("REV", fl & flags::REV_CURRENT != 0, t.accent, t.accent_soft),
         ("HLD", fl & flags::DISPLAY_HOLD != 0, t.accent, t.accent_soft),
         ("REC", fl & flags::LOG_ACTIVE != 0, t.ok, t.ok_bg),
     ];
-    let flags_w = flag_defs.len() as f32 * 42.0 - 4.0;
+    let flags_w = flag_defs.len() as f32 * 36.0 - 4.0;
     let flags_x = strip.x + strip.w - 14.0 - flags_w;
     let div_x = flags_x - 14.0;
     let items_w = (div_x - (strip.x + 14.0) - 10.0).max(200.0);
@@ -835,11 +845,11 @@ fn draw_live(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     g.draw_line(div_x, strip.y + 9.0, div_x, strip.y + strip.h - 9.0, t.border_strong, 1.0);
     let mut fx = flags_x;
     for (lbl, on, fg, bg) in flag_defs {
-        let fr = Rect::new(fx, strip.y + 12.0, 38.0, 22.0);
+        let fr = Rect::new(fx, strip.y + 12.0, 32.0, 22.0);
         g.fill_round(fr, 5.5, if on { bg } else { t.bg_surface_2 });
         g.stroke_round(fr.inset(0.5), 5.5, if on { fg.with_a(0.45) } else { t.border }, 1.0);
-        g.text(lbl, fr, 9.5, 3, true, 1, if on { fg } else { t.text_dim });
-        fx += 42.0;
+        g.text(lbl, fr, 9.0, 3, true, 1, if on { fg } else { t.text_dim });
+        fx += 36.0;
     }
 
     // Firmware alarm banner (shown only when any fault/warning is active)
@@ -1185,8 +1195,8 @@ fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 }
 
 fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
-    let gap = 12.0;
-    let top_bar = Rect::new(area.x, area.y, area.w, 50.0);
+    let gap = 10.0;
+    let top_bar = Rect::new(area.x, area.y, area.w, 46.0);
     g.draw_card(top_bar, 10.0, t);
     g.text(
         &format!("SEQ {} {}", app.cfg.seq, if app.cfg_dirty { "· 未保存" } else { "" }),
@@ -1203,21 +1213,21 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         let sc = match app.cfg_status.1 { 1 => t.ok, 2 => t.err, _ => t.text_muted };
         g.text(&app.cfg_status.0, Rect::new(top_bar.x + 180.0, top_bar.y, status_max, top_bar.h), 11.5, 1, false, 0, sc);
     }
-    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 10.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, app.connected);
-    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 10.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, true);
-    draw_button(app, g, t, Rect::new(rx - 250.0, top_bar.y + 10.0, 76.0, 30.0), "读取配置", Action::CfgRead, 400, 0, app.connected);
+    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 8.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, app.connected);
+    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 8.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, true);
+    draw_button(app, g, t, Rect::new(rx - 250.0, top_bar.y + 8.0, 76.0, 30.0), "读取配置", Action::CfgRead, 400, 0, app.connected);
 
     let cy = top_bar.y + top_bar.h + gap;
     let cw = (area.w - gap * 2.0) / 3.0;
-    let ch = 286.0;
+    let ch = 304.0;
     let field_w = (cw * 0.42).clamp(96.0, 128.0);
     let label_w = (cw - field_w - 40.0).max(80.0);
 
     // Card 1: Calibration
     let c1 = Rect::new(area.x, cy, cw, ch);
     g.draw_card(c1, 11.0, t);
-    g.text("采样校准", Rect::new(c1.x + 16.0, c1.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c1.x + 16.0, c1.y + 38.0, c1.x + cw - 16.0, c1.y + 38.0, t.border.with_a(0.75), 1.0);
+    g.text("采样校准", Rect::new(c1.x + 16.0, c1.y + 9.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c1.x + 16.0, c1.y + 36.0, c1.x + cw - 16.0, c1.y + 36.0, t.border.with_a(0.75), 1.0);
     let cal_rows = [
         ("分流电阻 (μΩ)", FieldId::CfgShunt, 410u32),
         ("电压增益 (ppm)", FieldId::CfgVg, 411),
@@ -1231,32 +1241,35 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         draw_field(app, g, t, Rect::new(c1.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
     }
 
-    // Card 2: Protection
+    // Card 2: Protection (7 rows including UVP & OPP)
     let c2 = Rect::new(area.x + cw + gap, cy, cw, ch);
     g.draw_card(c2, 11.0, t);
-    g.text("保护阈值", Rect::new(c2.x + 16.0, c2.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c2.x + 16.0, c2.y + 38.0, c2.x + cw - 16.0, c2.y + 38.0, t.border.with_a(0.75), 1.0);
+    g.text("保护阈值", Rect::new(c2.x + 16.0, c2.y + 9.0, cw - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.text("0 = 关闭", Rect::new(c2.x + cw - 90.0, c2.y + 10.0, 74.0, 20.0), 10.5, 0, false, 2, t.text_dim);
+    g.draw_line(c2.x + 16.0, c2.y + 36.0, c2.x + cw - 16.0, c2.y + 36.0, t.border.with_a(0.75), 1.0);
     let pro_rows = [
         ("过压保护 (V)", FieldId::CfgOvp, 415u32),
+        ("欠压报警 (V)", FieldId::CfgUvp, 420),
         ("过流保护 (A)", FieldId::CfgOcp, 416),
+        ("过功率保护 (W)", FieldId::CfgOpp, 421),
         ("过温保护 (°C)", FieldId::CfgOtp, 417),
         ("电量下限 (V)", FieldId::CfgVpMin, 418),
         ("电量上限 (V)", FieldId::CfgVpMax, 419),
     ];
     for (i, (lbl, fid, key)) in pro_rows.iter().enumerate() {
-        let yy = c2.y + 52.0 + i as f32 * 44.0;
-        g.text(lbl, Rect::new(c2.x + 16.0, yy, label_w, 30.0), 12.0, 0, false, 0, t.text_muted);
-        draw_field(app, g, t, Rect::new(c2.x + cw - field_w - 16.0, yy, field_w, 30.0), *fid, "0", true, 2, *key);
+        let yy = c2.y + 46.0 + i as f32 * 35.5;
+        g.text(lbl, Rect::new(c2.x + 16.0, yy, label_w, 28.0), 12.0, 0, false, 0, t.text_muted);
+        draw_field(app, g, t, Rect::new(c2.x + cw - field_w - 16.0, yy, field_w, 28.0), *fid, "0", true, 2, *key);
     }
 
     // Card 3: Display & switches
     let c3 = Rect::new(area.x + (cw + gap) * 2.0, cy, cw, ch);
     g.draw_card(c3, 11.0, t);
-    g.text("显示设置", Rect::new(c3.x + 16.0, c3.y + 10.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
-    g.draw_line(c3.x + 16.0, c3.y + 38.0, c3.x + cw - 16.0, c3.y + 38.0, t.border.with_a(0.75), 1.0);
-    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 52.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
-    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 52.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
-    let track = Rect::new(c3.x + 24.0, c3.y + 84.0, cw - 48.0, 6.0);
+    g.text("显示设置", Rect::new(c3.x + 16.0, c3.y + 9.0, cw - 32.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.draw_line(c3.x + 16.0, c3.y + 36.0, c3.x + cw - 16.0, c3.y + 36.0, t.border.with_a(0.75), 1.0);
+    g.text("背光亮度", Rect::new(c3.x + 16.0, c3.y + 50.0, 80.0, 24.0), 12.0, 0, false, 0, t.text_muted);
+    g.text(&format!("{}%", app.cfg.backlight_pct), Rect::new(c3.x + cw - 70.0, c3.y + 50.0, 54.0, 24.0), 12.0, 2, true, 2, t.accent);
+    let track = Rect::new(c3.x + 24.0, c3.y + 82.0, cw - 48.0, 6.0);
     app.bl_slider_rect = Rect::new(track.x - 8.0, track.y - 10.0, track.w + 16.0, 26.0);
     g.fill_round(track, 3.0, t.bg_surface_2);
     let pct = (app.cfg.backlight_pct as f32 / 100.0).clamp(0.0, 1.0);
@@ -1265,7 +1278,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     g.fill_circle(tx, track.y + 4.2, 9.0, Rgba(0.0, 0.0, 0.0, 0.22));
     g.fill_circle(tx, track.y + 3.0, 8.0, Rgba::hex(0xFFFFFF, 1.0));
     g.stroke_circle(tx, track.y + 3.0, 8.0, t.accent, 2.0);
-    g.draw_line(c3.x + 16.0, c3.y + 110.0, c3.x + cw - 16.0, c3.y + 110.0, t.border.with_a(0.6), 1.0);
+    g.draw_line(c3.x + 16.0, c3.y + 108.0, c3.x + cw - 16.0, c3.y + 108.0, t.border.with_a(0.6), 1.0);
 
     let toggles = [
         ("屏幕旋转 180°", app.tgl_rot.value, Action::CfgToggleRot, 430u32),
@@ -1273,15 +1286,116 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         ("BGR 像素排列", app.tgl_bgr.value, Action::CfgToggleBgr, 432),
     ];
     for (i, (lbl, pos, act, key)) in toggles.iter().enumerate() {
-        let yy = c3.y + 144.0 + i as f32 * 48.0;
+        let yy = c3.y + 144.0 + i as f32 * 50.0;
         g.text(lbl, Rect::new(c3.x + 16.0, yy - 12.0, cw - 82.0, 24.0), 12.0, 0, false, 0, t.text_muted);
         draw_toggle(app, g, t, c3.x + cw - 54.0, yy, *pos, *act, *key);
     }
 
-    // Row 2: Ported Astra Boot & UI Animation Settings
-    let r2_y = cy + ch + gap;
-    let r2_h = (area.y + area.h - r2_y).clamp(246.0, 290.0);
-    let left_w = ((area.w - gap) * 0.40).round();
+    // Row 2: Buzzer Alarm & Sound Effects (full width)
+    let bz_y = cy + ch + gap;
+    let bz_h = 186.0;
+    let cbz = Rect::new(area.x, bz_y, area.w, bz_h);
+    let buz_en = (app.cfg.buzzer_flags & crate::protocol::buzzer_flags::DIS_ALL) == 0;
+    let buz_sub_col = if buz_en { t.text_muted } else { t.text_dim };
+    g.draw_card(cbz, 11.0, t);
+    g.text("蜂鸣器报警", Rect::new(cbz.x + 16.0, cbz.y + 8.0, 120.0, 22.0), 13.0, 2, false, 0, t.text);
+    g.text("无源蜂鸣器 · DET402 (2731 Hz) · PB10", Rect::new(cbz.x + 104.0, cbz.y + 10.0, 280.0, 19.0), 10.5, 0, false, 0, t.text_dim);
+    draw_button(
+        app,
+        g,
+        t,
+        Rect::new(cbz.x + cbz.w - 150.0, cbz.y + 7.0, 82.0, 25.0),
+        "试听音效",
+        Action::BuzzerTest,
+        470,
+        4,
+        app.connected,
+    );
+    draw_toggle(app, g, t, cbz.x + cbz.w - 54.0, cbz.y + 19.5, app.tgl_buz.value, Action::CfgToggleBuzzerMaster, 471);
+    g.draw_line(cbz.x + 16.0, cbz.y + 38.0, cbz.x + cbz.w - 16.0, cbz.y + 38.0, t.border.with_a(0.75), 1.0);
+
+    let bz_split_x = cbz.x + (cbz.w * 0.42).round();
+    g.draw_line(bz_split_x, cbz.y + 48.0, bz_split_x, cbz.y + bz_h - 12.0, t.border.with_a(0.6), 1.0);
+
+    // Left: Alarm trigger source enables (3x2 grid)
+    let left_inner_w = bz_split_x - cbz.x - 32.0;
+    g.text("报警触发源", Rect::new(cbz.x + 16.0, cbz.y + 47.0, left_inner_w, 20.0), 11.5, 2, false, 0, buz_sub_col);
+    use crate::protocol::buzzer_flags as bf;
+    let src_items = [
+        ("过压 OV", app.tgl_buz_ov.value, bf::DIS_OV, 472u32),
+        ("欠压 UV", app.tgl_buz_uv.value, bf::DIS_UV, 473),
+        ("过流 OC", app.tgl_buz_oc.value, bf::DIS_OC, 474),
+        ("过功率 OP", app.tgl_buz_op.value, bf::DIS_OP, 475),
+        ("过温 OT", app.tgl_buz_ot.value, bf::DIS_OT, 476),
+        ("故障 ERR", app.tgl_buz_err.value, bf::DIS_ERR, 477),
+    ];
+    let sg_gap = 12.0;
+    let sg_w = (left_inner_w - sg_gap * 2.0) / 3.0;
+    for (i, (lbl, pos, bit, key)) in src_items.iter().enumerate() {
+        let col = (i % 3) as f32;
+        let row = (i / 3) as f32;
+        let sx = cbz.x + 16.0 + col * (sg_w + sg_gap);
+        let sy = cbz.y + 92.0 + row * 46.0;
+        g.text(lbl, Rect::new(sx, sy - 11.0, (sg_w - 42.0).max(36.0), 22.0), 11.5, 0, false, 0, buz_sub_col);
+        draw_toggle_en(app, g, t, sx + sg_w - 38.0, sy, *pos, Action::CfgToggleBuzzerFlag(*bit), *key, buz_en);
+    }
+
+    // Right: Sound effect presets (7 items) + Volume (3 items)
+    let rx0 = bz_split_x + 18.0;
+    let rw_inner = cbz.x + cbz.w - 16.0 - rx0;
+    g.text("报警音效", Rect::new(rx0, cbz.y + 47.0, 100.0, 20.0), 11.5, 2, false, 0, buz_sub_col);
+    let snd_gap = 8.0;
+    let snd_bw = ((rw_inner - snd_gap * 3.0) / 4.0).clamp(66.0, 128.0);
+    for (i, lbl) in crate::protocol::buzzer_sound::NAMES.iter().enumerate() {
+        let col = (i % 4) as f32;
+        let row = (i / 4) as f32;
+        let bx = rx0 + col * (snd_bw + snd_gap);
+        let by = cbz.y + 72.0 + row * 34.0;
+        let active = app.cfg.buzzer_sound == i as u8;
+        draw_button(
+            app,
+            g,
+            t,
+            Rect::new(bx, by, snd_bw, 28.0),
+            lbl,
+            Action::CfgSetBuzzerSound(i as u8),
+            480 + i as u32,
+            if active { 4 } else { 0 },
+            true,
+        );
+    }
+
+    let vol_y = cbz.y + bz_h - 38.0;
+    g.text("报警音量", Rect::new(rx0, vol_y, 70.0, 26.0), 11.5, 2, false, 0, buz_sub_col);
+    let v_bw = 68.0;
+    let mut vx = rx0 + 72.0;
+    for (i, (lbl, mode)) in [
+        ("轻柔", crate::protocol::buzzer_volume::LOW),
+        ("标准", crate::protocol::buzzer_volume::NORMAL),
+        ("洪亮", crate::protocol::buzzer_volume::HIGH),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let active = app.cfg.buzzer_volume == *mode;
+        draw_button(
+            app,
+            g,
+            t,
+            Rect::new(vx, vol_y, v_bw, 26.0),
+            lbl,
+            Action::CfgSetBuzzerVolume(*mode),
+            490 + i as u32,
+            if active { 4 } else { 0 },
+            true,
+        );
+        vx += v_bw + 8.0;
+    }
+
+    // Row 3: Ported Astra Boot & UI Animation Settings
+    let r2_y = bz_y + bz_h + gap;
+    let r2_h = (area.y + area.h - r2_y).clamp(182.0, 224.0);
+    let left_w = ((area.w - gap) * 0.36).round();
     let right_w = area.w - gap - left_w;
 
     // Card 4: Boot animation settings (enable + delay duration only)
@@ -1289,13 +1403,13 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let boot_en = app.cfg.boot_anim_disable == 0;
     let boot_sub_col = if boot_en { t.text_muted } else { t.text_dim };
     g.draw_card(cb, 11.0, t);
-    g.text("开机动画", Rect::new(cb.x + 16.0, cb.y + 10.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
-    draw_toggle(app, g, t, cb.x + cb.w - 54.0, cb.y + 21.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433);
-    g.draw_line(cb.x + 16.0, cb.y + 38.0, cb.x + cb.w - 16.0, cb.y + 38.0, t.border.with_a(0.75), 1.0);
+    g.text("开机动画", Rect::new(cb.x + 16.0, cb.y + 9.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    draw_toggle(app, g, t, cb.x + cb.w - 54.0, cb.y + 20.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433);
+    g.draw_line(cb.x + 16.0, cb.y + 36.0, cb.x + cb.w - 16.0, cb.y + 36.0, t.border.with_a(0.75), 1.0);
 
-    let bh_y = cb.y + 58.0;
-    g.text("延迟时间", Rect::new(cb.x + 16.0, bh_y, 80.0, 28.0), 12.0, 0, false, 0, boot_sub_col);
-    let seg_bw = 58.0;
+    let bh_y = cb.y + 52.0;
+    g.text("延迟时间", Rect::new(cb.x + 16.0, bh_y, 76.0, 28.0), 12.0, 0, false, 0, boot_sub_col);
+    let seg_bw = 56.0;
     let mut sx = cb.x + cb.w - 16.0 - (seg_bw * 3.0 + 12.0);
     for (idx, (lbl, mode)) in [
         ("短", crate::protocol::boot_anim_hold::SHORT),
@@ -1325,15 +1439,15 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     } else {
         "已关闭开机动画，上电后直接进入主界面。"
     };
-    g.text(hint_text, Rect::new(cb.x + 16.0, bh_y + 42.0, cb.w - 32.0, 24.0), 11.5, 0, false, 0, t.text_dim);
+    g.text(hint_text, Rect::new(cb.x + 16.0, bh_y + 40.0, cb.w - 32.0, 24.0), 11.5, 0, false, 0, t.text_dim);
 
     // Card 5: UI Astra transition animations
     let cu = Rect::new(area.x + left_w + gap, r2_y, right_w, r2_h);
     let ui_en = (app.cfg.ui_anim_flags & crate::protocol::ui_anim_flags::DIS_ALL) == 0;
     g.draw_card(cu, 11.0, t);
-    g.text("界面过渡动画 (Astra)", Rect::new(cu.x + 16.0, cu.y + 10.0, cu.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
-    draw_toggle(app, g, t, cu.x + cu.w - 54.0, cu.y + 21.0, app.tgl_ui_anim.value, Action::CfgToggleUiAnimMaster, 450);
-    g.draw_line(cu.x + 16.0, cu.y + 38.0, cu.x + cu.w - 16.0, cu.y + 38.0, t.border.with_a(0.75), 1.0);
+    g.text("界面过渡动画 (Astra)", Rect::new(cu.x + 16.0, cu.y + 9.0, cu.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
+    draw_toggle(app, g, t, cu.x + cu.w - 54.0, cu.y + 20.0, app.tgl_ui_anim.value, Action::CfgToggleUiAnimMaster, 450);
+    g.draw_line(cu.x + 16.0, cu.y + 36.0, cu.x + cu.w - 16.0, cu.y + 36.0, t.border.with_a(0.75), 1.0);
 
     let ui_items = [
         ("切页百叶擦除 (Wipe)", app.tgl_ui_wipe.value, Action::CfgToggleUiWipe, 451u32),
@@ -1346,20 +1460,20 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     ];
     let col_gap = 20.0;
     let col_w = (cu.w - 32.0 - col_gap) * 0.5;
-    let ui_step = ((r2_h - 102.0) / 4.0).clamp(32.0, 42.0);
+    let ui_step = ((r2_h - 86.0) / 4.0).clamp(24.0, 32.0);
     let ui_sub_col = if ui_en { t.text_muted } else { t.text_dim };
     for (i, (lbl, pos, act, key)) in ui_items.iter().enumerate() {
         let col = (i % 2) as f32;
         let row = (i / 2) as f32;
         let x0 = cu.x + 16.0 + col * (col_w + col_gap);
-        let yy = cu.y + 58.0 + row * ui_step;
-        g.text(lbl, Rect::new(x0, yy - 12.0, col_w - 50.0, 24.0), 11.5, 0, false, 0, ui_sub_col);
+        let yy = cu.y + 52.0 + row * ui_step;
+        g.text(lbl, Rect::new(x0, yy - 11.0, col_w - 50.0, 22.0), 11.5, 0, false, 0, ui_sub_col);
         draw_toggle_en(app, g, t, x0 + col_w - 38.0, yy, *pos, *act, *key, ui_en);
     }
 
-    let sp_y = cu.y + cu.h - 44.0;
-    g.draw_line(cu.x + 16.0, sp_y - 8.0, cu.x + cu.w - 16.0, sp_y - 8.0, t.border.with_a(0.55), 1.0);
-    g.text("全局缓动速度", Rect::new(cu.x + 16.0, sp_y, 120.0, 28.0), 11.5, 0, false, 0, ui_sub_col);
+    let sp_y = cu.y + cu.h - 38.0;
+    g.draw_line(cu.x + 16.0, sp_y - 6.0, cu.x + cu.w - 16.0, sp_y - 6.0, t.border.with_a(0.55), 1.0);
+    g.text("全局缓动速度", Rect::new(cu.x + 16.0, sp_y, 120.0, 26.0), 11.5, 0, false, 0, ui_sub_col);
     let sp_bw = 62.0;
     let mut ux = cu.x + cu.w - 16.0 - (sp_bw * 3.0 + 12.0);
     for (idx, (lbl, mode)) in [
@@ -1375,7 +1489,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             app,
             g,
             t,
-            Rect::new(ux, sp_y, sp_bw, 28.0),
+            Rect::new(ux, sp_y, sp_bw, 26.0),
             lbl,
             Action::CfgSetAnimSpeed(*mode),
             460 + idx as u32,
@@ -2068,6 +2182,8 @@ fn lcd_effective_badge(app: &App) -> (&'static str, Rgba) {
             return ("ERR", lcd_col::RED);
         }
         return match s.badge_code {
+            5 => ("OP", lcd_col::YELLOW),
+            4 => ("UV", lcd_col::ORANGE),
             3 => ("OT", lcd_col::ORANGE),
             2 => ("OC", lcd_col::YELLOW),
             1 => ("OV", lcd_col::YELLOW),
@@ -2086,8 +2202,12 @@ fn lcd_effective_badge(app: &App) -> (&'static str, Rgba) {
         ("ERR", lcd_col::RED)
     } else if fl & flags::OC != 0 {
         ("OC", lcd_col::YELLOW)
+    } else if fl & flags::OP != 0 {
+        ("OP", lcd_col::YELLOW)
     } else if fl & flags::OV != 0 {
         ("OV", lcd_col::YELLOW)
+    } else if fl & flags::UV != 0 {
+        ("UV", lcd_col::ORANGE)
     } else if fl & flags::OT != 0 {
         ("OT", lcd_col::ORANGE)
     } else {
@@ -2216,7 +2336,13 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         } else {
             (lcd_fmt_fixed_3(s.current_ma.unsigned_abs()), lcd_fmt_power_mw(s.power_mw.unsigned_abs()))
         };
-        let u_col = if fl & flags::OV != 0 { lcd_col::YELLOW } else { lcd_col::WHITE };
+        let u_col = if fl & flags::OV != 0 {
+            lcd_col::YELLOW
+        } else if fl & flags::UV != 0 {
+            lcd_col::ORANGE
+        } else {
+            lcd_col::WHITE
+        };
         let i_col = if is_null {
             lcd_col::MUTED_GRAY
         } else if fl & flags::OC != 0 {
@@ -2228,6 +2354,8 @@ fn draw_lcd_main(app: &App, g: &mut Gfx, c: &LcdCanvas) {
         };
         let p_col = if is_err {
             lcd_col::RED
+        } else if fl & flags::OP != 0 {
+            lcd_col::YELLOW
         } else if is_null {
             lcd_col::MUTED_GRAY
         } else {
@@ -2509,7 +2637,7 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     let ms = mirror_sample(app);
     let has_ext = ms.is_some_and(|s| s.has_ext);
     let cfg_dirty = if has_ext { ms.is_some_and(|s| s.cfg_dirty) } else { app.cfg_dirty };
-    let active_row = ms.map(|s| s.set_item.min(6) as usize).unwrap_or(0);
+    let active_row = ms.map(|s| s.set_item.min(7) as usize).unwrap_or(0);
     let flash_ok = if has_ext {
         ms.is_some_and(|s| s.flash_ok)
     } else {
@@ -2550,43 +2678,45 @@ fn draw_lcd_set(app: &App, g: &mut Gfx, c: &LcdCanvas) {
     c.fill(g, 8.0, 27.0, 304.0, 1.0, lcd_col::TILE_EDGE);
 
     let bl = app.cfg.backlight_pct.min(100);
-    let rows: [(&str, String, Rgba, Option<bool>); 7] = [
+    let buz_on = (app.cfg.buzzer_flags & crate::protocol::buzzer_flags::DIS_ALL) == 0;
+    let rows: [(&str, String, Rgba, Option<bool>); 8] = [
         ("BACKLIGHT", format!("{bl}%"), lcd_col::ORANGE, None),
         ("ROTATION", if app.cfg.lcd_rotation != 0 { "180°".into() } else { "0°".into() }, lcd_col::WHITE, None),
         ("COLOR INV", if app.cfg.lcd_invert != 0 { "ON".into() } else { "OFF".into() }, if app.cfg.lcd_invert != 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.lcd_invert != 0)),
         ("BOOT ANIM", if app.cfg.boot_anim_disable == 0 { "ON".into() } else { "OFF".into() }, if app.cfg.boot_anim_disable == 0 { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(app.cfg.boot_anim_disable == 0)),
+        ("BUZZER", if buz_on { "ON".into() } else { "OFF".into() }, if buz_on { lcd_col::GREEN } else { lcd_col::DIM_GRAY }, Some(buz_on)),
         ("DATA LOG", if !flash_ok { "NO FLASH".into() } else if log_paused { "STOP".into() } else { "ON".into() }, if !flash_ok { lcd_col::RED } else if log_paused { lcd_col::AMBER } else { lcd_col::GREEN }, if flash_ok { Some(!log_paused) } else { None }),
         ("RESET DATA", if clr_toast { "CLEARED".into() } else { "PRESS K2".into() }, if clr_toast { lcd_col::GREEN } else { lcd_col::CYAN }, None),
         ("SAVE & EXIT", "-> MAIN".into(), lcd_col::GREEN, None),
     ];
 
     for (r, (lbl, val, vcol, chk)) in rows.iter().enumerate() {
-        let y = 31.0 + r as f32 * 17.0;
+        let y = 30.0 + r as f32 * 15.0;
         let active = r == active_row;
         if active {
-            c.fill(g, 8.0, y, 295.0, 16.0, lcd_col::TILE_FILL);
-            c.fill(g, 8.0, y, 3.0, 16.0, lcd_col::CYAN);
+            c.fill(g, 8.0, y, 295.0, 14.0, lcd_col::TILE_FILL);
+            c.fill(g, 8.0, y, 3.0, 14.0, lcd_col::CYAN);
         }
-        c.text(g, lbl, 18.0, y, 114.0, 16.0, 10.0, 2, 0, if active { lcd_col::WHITE } else { lcd_col::DIM_GRAY });
+        c.text(g, lbl, 18.0, y, 114.0, 14.0, 9.5, 2, 0, if active { lcd_col::WHITE } else { lcd_col::DIM_GRAY });
         if r == 0 {
-            c.fill(g, 136.0, y + 5.0, 108.0, 5.0, lcd_col::GRID_DARK);
+            c.fill(g, 136.0, y + 4.0, 108.0, 5.0, lcd_col::GRID_DARK);
             let fw = (108.0 * bl as f32 / 100.0).floor();
             if fw > 0.0 {
-                c.fill(g, 136.0, y + 5.0, fw, 5.0, lcd_col::ORANGE);
+                c.fill(g, 136.0, y + 4.0, fw, 5.0, lcd_col::ORANGE);
             }
         } else if let Some(on) = chk {
             let chk_x = 297.0 - (val.len() as f32 * 7.0) - 16.0;
-            c.checkbox(g, chk_x, y + 3.0, *on, *vcol);
+            c.checkbox(g, chk_x, y + 2.0, *on, *vcol);
         }
-        c.text(g, val, 214.0, y, 83.0, 16.0, 10.0, 2, 2, *vcol);
+        c.text(g, val, 214.0, y, 83.0, 14.0, 9.5, 2, 2, *vcol);
     }
 
-    // Scrollbar (ui_frme.c:1726-1735, 2002)
-    let thumb_h = ((active_row + 1) as f32 * 118.0) / 7.0;
-    c.fill(g, 309.0, 31.0, 1.0, 118.0, lcd_col::TILE_EDGE);
-    c.fill(g, 307.0, 31.0, 5.0, 1.0, lcd_col::TILE_EDGE);
+    // Scrollbar (ui_frme.c)
+    let thumb_h = ((active_row + 1) as f32 * 119.0) / 8.0;
+    c.fill(g, 309.0, 30.0, 1.0, 119.0, lcd_col::TILE_EDGE);
+    c.fill(g, 307.0, 30.0, 5.0, 1.0, lcd_col::TILE_EDGE);
     c.fill(g, 307.0, 148.0, 5.0, 1.0, lcd_col::TILE_EDGE);
-    c.fill(g, 307.0, 31.0, 5.0, thumb_h, lcd_col::CYAN);
+    c.fill(g, 307.0, 30.0, 5.0, thumb_h, lcd_col::CYAN);
 
     c.pips(g, 8.0, 159.0, 3);
     c.text(g, "K1:NEXT  K2:EDIT  K1L:EXIT", 96.0, 153.0, 216.0, 14.0, 10.0, 1, 2, lcd_col::MUTED_GRAY);
