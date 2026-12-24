@@ -1,4 +1,5 @@
 #include "main.h"
+#include "buzzer.h"
 #include "stm32f1xx_it.h"
 
 extern PCD_HandleTypeDef hpcd_USB_FS;
@@ -14,6 +15,10 @@ void PendSV_Handler(void) {}
 
 void SysTick_Handler(void) {
   HAL_IncTick();
+}
+
+void TIM3_IRQHandler(void) {
+  buzzer_tim3_irq_handler();
 }
 
 void USB_LP_CAN1_RX0_IRQHandler(void) {

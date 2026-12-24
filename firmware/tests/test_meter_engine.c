@@ -17,6 +17,9 @@ static void default_cfg(DeviceConfig_t *cfg) {
   cfg->otp_01c = 600;
   cfg->vp_min_mv = 10000U;
   cfg->vp_max_mv = 29200U;
+  cfg->uvp_mv = 0U;
+  cfg->opp_mw = 0U;
+  cfg->buzzer_flags = 0U;
 }
 
 int main(void) {
@@ -152,6 +155,52 @@ int main(void) {
   TEST_ASSERT_EQ_U32(s.p_avg_mw, 0U);
   TEST_ASSERT_EQ_U32(s.mah, 0U);
   TEST_ASSERT_EQ_U32(s.mwh, 0U);
+
+  /* 7. Under-voltage (UV) & over-power (OP) hysteresis & meter_should_buzz */
+  default_cfg(&cfg);
+  cfg.uvp_mv = 11000U;   /* 11.0 V */
+  cfg.opp_mw = 100000U;  /* 100.0 W */
+  meter_init(&m, &cfg);
+  /* 10.5 V (8400), 1.0 A (200) -> UV active, OP inactive */
+  meter_step_10ms(&m, 200, 8400, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT_EQ_U32(s.ui_state, METER_STATE_CAU);
+  TEST_ASSERT_EQ_U32(s.badge_code, METER_BADGE_UV);
+  TEST_ASSERT((s.status_flags & METER_FLAG_UV) != 0U);
+  TEST_ASSERT((s.status_flags & METER_FLAG_OP) == 0U);
+  TEST_ASSERT(meter_should_buzz(s.status_flags, s.ui_state, 0U));
+  TEST_ASSERT(!meter_should_buzz(s.status_flags, s.ui_state, BUZ_DIS_ALL));
+  TEST_ASSERT(!meter_should_buzz(s.status_flags, s.ui_state, BUZ_DIS_UV));
+
+  /* Rise to 11.3 V (9040) -> still within 500 mV hysteresis -> UV persists */
+  meter_step_10ms(&m, 200, 9040, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT((s.status_flags & METER_FLAG_UV) != 0U);
+
+  /* Rise to 11.6 V (9280) -> clears UV */
+  meter_step_10ms(&m, 200, 9280, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT((s.status_flags & METER_FLAG_UV) == 0U);
+  TEST_ASSERT_EQ_U32(s.ui_state, METER_STATE_RUN);
+
+  /* Over-power: 20.0 V (16000), 5.5 A (1100) -> 110 W >= 100 W -> OP active */
+  meter_step_10ms(&m, 1100, 16000, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT_EQ_U32(s.badge_code, METER_BADGE_OP);
+  TEST_ASSERT((s.status_flags & METER_FLAG_OP) != 0U);
+  TEST_ASSERT(meter_should_buzz(s.status_flags, s.ui_state, BUZ_DIS_UV));
+  TEST_ASSERT(!meter_should_buzz(s.status_flags, s.ui_state, BUZ_DIS_OP));
+
+  /* Drop to 99.5 W (20.0 V, 4.975 A ~ 995 raw) -> hysteresis holds OP */
+  meter_step_10ms(&m, 995, 16000, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT((s.status_flags & METER_FLAG_OP) != 0U);
+
+  /* Drop to 98.0 W (20.0 V, 4.9 A = 980 raw) -> clears OP */
+  meter_step_10ms(&m, 980, 16000, true, 250, true, 10U);
+  meter_get_snapshot_100ms(&m, &s);
+  TEST_ASSERT((s.status_flags & METER_FLAG_OP) == 0U);
+  TEST_ASSERT_EQ_U32(s.ui_state, METER_STATE_RUN);
 
   TEST_SUMMARY("test_meter_engine");
 }

@@ -28,6 +28,11 @@ void config_defaults(DeviceConfig_t *cfg) {
   cfg->lcd_invert = 1U;
   cfg->lcd_bgr = 0U;
   cfg->boot_anim_disable = 0U;
+  cfg->uvp_mv = 0U;
+  cfg->opp_mw = 1000000U;
+  cfg->buzzer_flags = 0U;
+  cfg->buzzer_sound = 0U;
+  cfg->buzzer_volume = 0U;
   cfg->crc32 = fw_crc32((const uint8_t *)cfg, offsetof(DeviceConfig_t, crc32));
 }
 
@@ -82,7 +87,6 @@ int config_save(const FlashDev_t *dev, DeviceConfig_t *cfg) {
 
   cfg->magic = CFG_MAGIC;
   cfg->seq = next_seq;
-  memset(cfg->reserved, 0, sizeof(cfg->reserved));
   cfg->crc32 = fw_crc32((const uint8_t *)cfg, offsetof(DeviceConfig_t, crc32));
 
   if (dev->sector_erase_start(target_addr) != 0) return -1;

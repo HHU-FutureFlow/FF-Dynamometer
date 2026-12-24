@@ -201,6 +201,11 @@ static void handle_frame(UsbProto_t *p) {
       if (p->ops.energy_reset) p->ops.energy_reset();
       break;
 
+    case USB_CMD_BUZZER_TEST:
+      if (len != 2U) goto bad_param;
+      if (p->ops.buzzer_test) p->ops.buzzer_test(pl[0], pl[1]);
+      break;
+
     case USB_CMD_OTA_BEGIN: {
       if (len != 12U || !p->ops.flash) goto bad_param;
       uint32_t sz = rd_u32(&pl[0]);

@@ -17,6 +17,8 @@
 #define METER_BADGE_OV   1U
 #define METER_BADGE_OC   2U
 #define METER_BADGE_OT   3U
+#define METER_BADGE_UV   4U
+#define METER_BADGE_OP   5U
 
 #define METER_DIR_NONE 0U
 #define METER_DIR_FWD  1U
@@ -34,6 +36,8 @@
 #define METER_FLAG_DEADBAND_NULL (1U << 9U)
 #define METER_FLAG_DISPLAY_HOLD  (1U << 10U)
 #define METER_FLAG_LOG_PAUSED    (1U << 11U)
+#define METER_FLAG_UV            (1U << 12U)
+#define METER_FLAG_OP            (1U << 13U)
 
 typedef struct {
   uint16_t voltage_mv;
@@ -90,6 +94,8 @@ typedef struct {
   bool     ov_active;
   bool     oc_active;
   bool     ot_active;
+  bool     uv_active;
+  bool     op_active;
 } MeterEngine_t;
 
 void meter_init(MeterEngine_t *m, const DeviceConfig_t *cfg);
@@ -97,6 +103,7 @@ void meter_update_cfg(MeterEngine_t *m, const DeviceConfig_t *cfg);
 void meter_step_10ms(MeterEngine_t *m, int16_t shunt_raw, uint16_t bus_raw,
                      bool ina_ok, int16_t temp_01c, bool lm75_ok, uint32_t dt_ms);
 void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out);
+bool meter_should_buzz(uint16_t status_flags, uint8_t ui_state, uint8_t buzzer_flags);
 void meter_reset_energy(MeterEngine_t *m);
 void meter_reset_stats(MeterEngine_t *m);
 

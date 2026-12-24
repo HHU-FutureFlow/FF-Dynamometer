@@ -14,6 +14,11 @@ int main(void) {
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, ui_anim_flags), 48U);
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, anim_speed), 49U);
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, boot_anim_hold), 50U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, uvp_mv), 51U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, opp_mw), 53U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, buzzer_flags), 57U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, buzzer_sound), 58U);
+  TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, buzzer_volume), 59U);
   TEST_ASSERT_EQ_U32((uint32_t)offsetof(DeviceConfig_t, crc32), 60U);
 
   const uint8_t msg[] = "123456789";

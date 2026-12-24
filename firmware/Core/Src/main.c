@@ -1,5 +1,6 @@
 #include "main.h"
 #include "board_pins.h"
+#include "buzzer.h"
 #include "config_store.h"
 #include "fw_layout.h"
 #include "hist_logger.h"
@@ -73,6 +74,10 @@ static void proto_apply_cfg(const DeviceConfig_t *cfg) {
 static void proto_energy_reset(void) {
   meter_reset_stats(&g_meter);
   ui_frme_wave_clear();
+}
+
+static void proto_buzzer_test(uint8_t sound_id, uint8_t volume) {
+  buzzer_preview(sound_id, volume);
 }
 
 static void proto_request_reset(void) {
@@ -164,6 +169,13 @@ static void handle_key_event(KeyEvent_t evt) {
         case UI_SET_ROT: g_cfg.lcd_rotation = !g_cfg.lcd_rotation; proto_apply_cfg(&g_cfg); g_ui.cfg_dirty = true; break;
         case UI_SET_INV: g_cfg.lcd_invert = !g_cfg.lcd_invert; proto_apply_cfg(&g_cfg); g_ui.cfg_dirty = true; break;
         case UI_SET_BOOT: g_cfg.boot_anim_disable = !g_cfg.boot_anim_disable; g_ui.cfg_dirty = true; break;
+        case UI_SET_BUZ:
+          g_cfg.buzzer_flags ^= BUZ_DIS_ALL;
+          g_ui.cfg_dirty = true;
+          if ((g_cfg.buzzer_flags & BUZ_DIS_ALL) == 0U) {
+            buzzer_preview(g_cfg.buzzer_sound, g_cfg.buzzer_volume);
+          }
+          break;
         case UI_SET_LOG: if (g_flash_ok) g_ui.log_paused = !g_ui.log_paused; break;
         case UI_SET_CLR: reset_with_toast("CLR"); break;
         case UI_SET_EXIT: save_cfg_if_dirty(); g_ui.page = UI_PAGE_MAIN; break;
@@ -197,6 +209,7 @@ int main(void) {
   HAL_Init();
   SystemClock_Config();
   MX_GPIO_Init();
+  buzzer_init();
   MX_TIM2_Init();
   MX_I2C1_Init();
   MX_SPI2_Init();
@@ -250,6 +263,7 @@ int main(void) {
       .get_live = proto_get_live,
       .apply_cfg = proto_apply_cfg,
       .energy_reset = proto_energy_reset,
+      .buzzer_test = proto_buzzer_test,
       .request_reset = proto_request_reset,
       .uid96 = {0},
   };
@@ -284,6 +298,8 @@ int main(void) {
       uint16_t bus_raw = 0;
       bool ina_ok = (ina226_read_raw(&hi2c1, &shunt_raw, &bus_raw) == 0);
       meter_step_10ms(&g_meter, shunt_raw, bus_raw, ina_ok, last_temp, lm75_ok, dt);
+      buzzer_step(meter_should_buzz(g_snap.status_flags, g_snap.ui_state, g_cfg.buzzer_flags),
+                  g_cfg.buzzer_sound, g_cfg.buzzer_volume, dt);
     }
 
     if ((now - t_anim) >= 33U) {

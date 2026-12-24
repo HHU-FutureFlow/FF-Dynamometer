@@ -295,6 +295,7 @@ static uint8_t         g_prev_set_item = 0xFFU;
 static bool            g_prev_dirty = false;
 static uint8_t         g_prev_bl = 0xFFU, g_prev_rot = 0xFFU, g_prev_inv = 0xFFU;
 static uint8_t         g_prev_boot_dis = 0xFFU;
+static uint8_t         g_prev_buz_dis = 0xFFU;
 static bool            g_prev_log_paused = false;
 static bool            g_prev_set_toast = false;
 static const char     *g_prev_set_toast_txt = NULL;
@@ -371,15 +372,15 @@ static bool anim_step_or_snap(int32_t *cur, int32_t trg, uint8_t dis_bit, uint8_
 
 #define SET_ROW_X       8U
 #define SET_ROW_W       295U
-#define SET_ROW_H       16U
-#define SET_ROW_PITCH   17U
-#define SET_ROW_Y0      31U
-#define SET_LIST_H      (UI_SET_COUNT * SET_ROW_PITCH - 1U) /* 118 px */
+#define SET_ROW_H       14U
+#define SET_ROW_PITCH   15U
+#define SET_ROW_Y0      30U
+#define SET_LIST_H      (UI_SET_COUNT * SET_ROW_PITCH - 1U) /* 119 px */
 #define SET_SCR_X_TRG   307U
 #define SET_SCR_W       5U
 #define SET_BL_BAR_X    136U
 #define SET_BL_BAR_W    108U
-#define SET_BL_BAR_YOFF 5U
+#define SET_BL_BAR_YOFF 4U
 #define SET_BL_BAR_H    5U
 #define TOAST_H         20U
 #define TOAST_Y_HIDDEN  (-24)
@@ -941,9 +942,15 @@ static void get_effective_badge(const MeterSnapshot_t *snap, const UiRenderModel
   } else if (snap && snap->badge_code == METER_BADGE_OC) {
     *out_txt = "OC";
     *out_col = COLOR_YELLOW;
+  } else if (snap && snap->badge_code == METER_BADGE_OP) {
+    *out_txt = "OP";
+    *out_col = COLOR_YELLOW;
   } else if (snap && snap->badge_code == METER_BADGE_OV) {
     *out_txt = "OV";
     *out_col = COLOR_YELLOW;
+  } else if (snap && snap->badge_code == METER_BADGE_UV) {
+    *out_txt = "UV";
+    *out_col = COLOR_ORANGE;
   } else {
     *out_txt = cur->state_str;
     *out_col = cur->state_color;
@@ -1138,11 +1145,13 @@ static void render_main_page(const MeterSnapshot_t *snap, const DeviceConfig_t *
     cur.tile3_color = COLOR_AMBER;
   }
 
-  uint16_t u_col = (snap->status_flags & METER_FLAG_OV) ? COLOR_YELLOW : COLOR_WHITE;
+  uint16_t u_col = (snap->status_flags & METER_FLAG_OV) ? COLOR_YELLOW :
+                   (snap->status_flags & METER_FLAG_UV) ? COLOR_ORANGE : COLOR_WHITE;
   uint16_t i_col = snap->is_null ? COLOR_MUTED_GRAY :
                    (snap->status_flags & METER_FLAG_OC) ? COLOR_YELLOW :
                    (snap->dir == METER_DIR_REV ? COLOR_ORANGE : COLOR_WHITE);
   uint16_t p_col = (snap->ui_state == METER_STATE_ERR) ? COLOR_RED :
+                   (snap->status_flags & METER_FLAG_OP) ? COLOR_YELLOW :
                    snap->is_null ? COLOR_MUTED_GRAY : COLOR_WHITE;
 
   static const uint8_t row_y[3] = {8U, 47U, 86U};
@@ -1738,7 +1747,7 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
                               int16_t hl_y0, int16_t hl_y1, int16_t bl_px) {
   static const char *const labels[UI_SET_COUNT] = {
       "BACKLIGHT", "ROTATION", "COLOR INV", "BOOT ANIM",
-      "DATA LOG", "RESET DATA", "SAVE & EXIT"
+      "BUZZER", "DATA LOG", "RESET DATA", "SAVE & EXIT"
   };
   if (row >= UI_SET_COUNT) return;
   const char *label = labels[row];
@@ -1770,6 +1779,10 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
       has_chk = true;
       chk_on = (cfg->boot_anim_disable == 0U);
       break;
+    case UI_SET_BUZ:
+      has_chk = true;
+      chk_on = ((cfg->buzzer_flags & BUZ_DIS_ALL) == 0U);
+      break;
     case UI_SET_LOG:
       val = !st->flash_ok ? "NO FLASH" : (st->log_paused ? "STOP" : "ON");
       val_col = !st->flash_ok ? COLOR_RED : (st->log_paused ? COLOR_AMBER : COLOR_GREEN);
@@ -1788,7 +1801,7 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
       val_col = COLOR_GREEN;
       break;
   }
-  if (row == UI_SET_INV || row == UI_SET_BOOT) {
+  if (row == UI_SET_INV || row == UI_SET_BOOT || row == UI_SET_BUZ) {
     val = chk_on ? "ON" : "OFF";
     val_col = chk_on ? COLOR_GREEN : COLOR_DIM_GRAY;
   }
@@ -1823,7 +1836,7 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
       g_set_row_buf[x] = bg;
     }
 
-    compose_med_str_line(g_set_row_buf, (uint16_t)(18U - SET_ROW_X), (int16_t)(y + 1U),
+    compose_med_str_line(g_set_row_buf, (uint16_t)(18U - SET_ROW_X), (int16_t)y,
                          sy, label, lbl_fg);
 
     if (row == UI_SET_BL) {
@@ -1838,11 +1851,11 @@ static void draw_set_row_data(uint8_t row, const DeviceConfig_t *cfg, const UiSt
         }
       }
     } else if (has_chk && vx_rel >= 16U) {
-      compose_checkbox_line(g_set_row_buf, (uint16_t)(vx_rel - 16U), (int16_t)(y + 3U),
+      compose_checkbox_line(g_set_row_buf, (uint16_t)(vx_rel - 16U), (int16_t)(y + 2U),
                             sy, chk_on, val_col);
     }
 
-    compose_med_str_line(g_set_row_buf, vx_rel, (int16_t)(y + 1U), sy, val, val_col);
+    compose_med_str_line(g_set_row_buf, vx_rel, (int16_t)y, sy, val, val_col);
 
     st7789_blit_rect_rgb565(SET_ROW_X, (uint16_t)sy, SET_ROW_W, 1U, g_set_row_buf);
   }
@@ -1874,12 +1887,14 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   bool toast_on = (st->toast_ticks > 0U && st->toast_text != NULL);
   const char *toast_txt = toast_on ? st->toast_text : NULL;
 
+  uint8_t buz_dis = (uint8_t)(cfg->buzzer_flags & BUZ_DIS_ALL);
   bool state_same = (g_prev_set_item == (uint8_t)st->set_item &&
                      g_prev_dirty == st->cfg_dirty &&
                      g_prev_bl == cfg->backlight_pct &&
                      g_prev_rot == cfg->lcd_rotation &&
                      g_prev_inv == cfg->lcd_invert &&
                      g_prev_boot_dis == cfg->boot_anim_disable &&
+                     g_prev_buz_dis == buz_dis &&
                      g_prev_log_paused == st->log_paused &&
                      g_prev_set_toast == toast_on &&
                      g_prev_set_toast_txt == toast_txt &&
@@ -1968,6 +1983,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
       if (r == UI_SET_ROT && g_prev_rot != cfg->lcd_rotation) redraw = true;
       if (r == UI_SET_INV && g_prev_inv != cfg->lcd_invert) redraw = true;
       if (r == UI_SET_BOOT && g_prev_boot_dis != cfg->boot_anim_disable) redraw = true;
+      if (r == UI_SET_BUZ && g_prev_buz_dis != buz_dis) redraw = true;
       if (r == UI_SET_LOG && (g_prev_log_paused != st->log_paused || g_prev_set_flash != st->flash_ok)) redraw = true;
       if (r == UI_SET_CLR && (g_prev_set_toast != toast_on || g_prev_set_toast_txt != toast_txt)) redraw = true;
       if (redraw) draw_set_row_data(r, cfg, st, hl_y0, hl_y1, bl_px);
@@ -1982,6 +1998,7 @@ static void render_set_page(const DeviceConfig_t *cfg, const UiState_t *st, bool
   g_prev_rot = cfg->lcd_rotation;
   g_prev_inv = cfg->lcd_invert;
   g_prev_boot_dis = cfg->boot_anim_disable;
+  g_prev_buz_dis = buz_dis;
   g_prev_log_paused = st->log_paused;
   g_prev_set_toast = toast_on;
   g_prev_set_toast_txt = toast_txt;

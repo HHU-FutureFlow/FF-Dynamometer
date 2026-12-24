@@ -14,6 +14,9 @@ static uint8_t g_tx_buf[2048];
 static size_t  g_tx_len = 0;
 static bool    g_reset_called = false;
 static bool    g_energy_reset_called = false;
+static bool    g_buz_test_called = false;
+static uint8_t g_buz_test_snd = 0xFFU;
+static uint8_t g_buz_test_vol = 0xFFU;
 static DeviceConfig_t g_cfg;
 static HistLogger_t g_log;
 static MeterSnapshot_t g_live_snap;
@@ -71,6 +74,12 @@ static void mock_energy_reset(void) {
   g_energy_reset_called = true;
 }
 
+static void mock_buzzer_test(uint8_t sound_id, uint8_t volume) {
+  g_buz_test_called = true;
+  g_buz_test_snd = sound_id;
+  g_buz_test_vol = volume;
+}
+
 static void mock_request_reset(void) {
   g_reset_called = true;
 }
@@ -123,6 +132,7 @@ int main(void) {
       .get_live = mock_get_live,
       .apply_cfg = mock_apply_cfg,
       .energy_reset = mock_energy_reset,
+      .buzzer_test = mock_buzzer_test,
       .request_reset = mock_request_reset,
       .uid96 = {0x11, 0x22, 0x33},
   };
@@ -270,6 +280,23 @@ int main(void) {
   g_tx_busy = false;
   usb_proto_send_live(&proto, &g_live_snap, 101U, 2U, 0U);
   TEST_ASSERT_EQ_U32((uint32_t)g_tx_len, 7U + USB_LIVE_EXT_LEN);
+
+  /* 7. BUZZER_TEST command (valid 2B payload & invalid length) */
+  g_tx_len = 0U;
+  uint8_t buz_pl[2] = {3U, 2U};
+  n = build_frame(USB_CMD_BUZZER_TEST, buz_pl, 2U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_OK);
+  TEST_ASSERT(g_buz_test_called);
+  TEST_ASSERT_EQ_U32(g_buz_test_snd, 3U);
+  TEST_ASSERT_EQ_U32(g_buz_test_vol, 2U);
+
+  g_tx_len = 0U;
+  n = build_frame(USB_CMD_BUZZER_TEST, buz_pl, 1U, pkt);
+  usb_proto_feed_rx(&proto, pkt, n);
+  usb_proto_poll(&proto);
+  TEST_ASSERT_EQ_U32(g_tx_buf[5], USB_ST_BAD_PARAM);
 
   TEST_SUMMARY("test_usb_proto");
 }

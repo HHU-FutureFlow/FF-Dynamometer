@@ -77,6 +77,7 @@ set(HAL_SRCS
 )
 
 set(APP_SRCS
+    App/Src/buzzer.c
     App/Src/w25q80.c
     App/Src/config_store.c
     App/Src/hist_logger.c

@@ -73,6 +73,11 @@ int main(void) {
   TEST_ASSERT_EQ_U32(cfg.ui_anim_flags, 0U);
   TEST_ASSERT_EQ_U32(cfg.anim_speed, ANIM_SPEED_NORMAL);
   TEST_ASSERT_EQ_U32(cfg.boot_anim_hold, BOOT_HOLD_NORMAL);
+  TEST_ASSERT_EQ_U32(cfg.uvp_mv, 0U);
+  TEST_ASSERT_EQ_U32(cfg.opp_mw, 1000000U);
+  TEST_ASSERT_EQ_U32(cfg.buzzer_flags, 0U);
+  TEST_ASSERT_EQ_U32(cfg.buzzer_sound, 0U);
+  TEST_ASSERT_EQ_U32(cfg.buzzer_volume, 0U);
 
   cfg.backlight_pct = 75U;
   cfg.boot_anim_disable = 1U;
@@ -80,6 +85,11 @@ int main(void) {
   cfg.ui_anim_flags = UI_ANIM_DIS_WIPE | UI_ANIM_DIS_TOAST;
   cfg.anim_speed = ANIM_SPEED_FAST;
   cfg.boot_anim_hold = BOOT_HOLD_SHORT;
+  cfg.uvp_mv = 10500U;
+  cfg.opp_mw = 250000U;
+  cfg.buzzer_flags = BUZ_DIS_OT | BUZ_DIS_UV;
+  cfg.buzzer_sound = 3U;
+  cfg.buzzer_volume = 2U;
   TEST_ASSERT_EQ_I32(config_save(&g_sim_dev, &cfg), 0);
   while (sim_is_busy()) {}
   uint32_t seq1 = cfg.seq;
@@ -97,6 +107,11 @@ int main(void) {
   TEST_ASSERT_EQ_U32(cfg2.ui_anim_flags, UI_ANIM_DIS_WIPE | UI_ANIM_DIS_TOAST);
   TEST_ASSERT_EQ_U32(cfg2.anim_speed, ANIM_SPEED_FAST);
   TEST_ASSERT_EQ_U32(cfg2.boot_anim_hold, BOOT_HOLD_SHORT);
+  TEST_ASSERT_EQ_U32(cfg2.uvp_mv, 10500U);
+  TEST_ASSERT_EQ_U32(cfg2.opp_mw, 250000U);
+  TEST_ASSERT_EQ_U32(cfg2.buzzer_flags, BUZ_DIS_OT | BUZ_DIS_UV);
+  TEST_ASSERT_EQ_U32(cfg2.buzzer_sound, 3U);
+  TEST_ASSERT_EQ_U32(cfg2.buzzer_volume, 2U);
 
   /* Corrupt newer sector (B when seq=2) -> must fall back to A (backlight=75) */
   g_w25q[W25Q_CFG_B_ADDR + 10U] ^= 0xFFU;

@@ -48,4 +48,8 @@
 #define FLASH_MOSI_PORT  GPIOB
 #define FLASH_MOSI_PIN   GPIO_PIN_15
 
+/* Passive electromagnetic buzzer (PB10 -> R14 22R -> Q1 MMBT3904M -> DET402, active-HIGH) */
+#define BUZZER_PORT      GPIOB
+#define BUZZER_PIN       GPIO_PIN_10
+
 #endif /* BOARD_PINS_H */

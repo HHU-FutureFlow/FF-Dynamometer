@@ -193,10 +193,29 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
     m->ov_active = false;
   }
 
+  if (m->cfg->uvp_mv == 0U) {
+    m->uv_active = false;
+  } else if (v_mv <= m->cfg->uvp_mv) {
+    m->uv_active = true;
+  } else if (v_mv >= (uint32_t)m->cfg->uvp_mv + 500U) {
+    m->uv_active = false;
+  }
+
   if (abs_i >= m->cfg->ocp_ma) {
     m->oc_active = true;
   } else if (abs_i + 500U <= m->cfg->ocp_ma) {
     m->oc_active = false;
+  }
+
+  if (m->cfg->opp_mw == 0U) {
+    m->op_active = false;
+  } else {
+    uint32_t op_hyst = (m->cfg->opp_mw >= 20000U) ? 1000U : (m->cfg->opp_mw / 20U);
+    if (abs_p >= m->cfg->opp_mw) {
+      m->op_active = true;
+    } else if (abs_p + op_hyst <= m->cfg->opp_mw) {
+      m->op_active = false;
+    }
   }
 
   if (m->last_temp_01c >= m->cfg->otp_01c) {
@@ -206,15 +225,21 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   }
 
   if (m->ov_active) out->status_flags |= METER_FLAG_OV;
+  if (m->uv_active) out->status_flags |= METER_FLAG_UV;
   if (m->oc_active) out->status_flags |= METER_FLAG_OC;
+  if (m->op_active) out->status_flags |= METER_FLAG_OP;
   if (m->ot_active) out->status_flags |= METER_FLAG_OT;
   if (m->ina_err_cnt >= 3U) out->status_flags |= METER_FLAG_ERR_INA226;
   if (m->lm75_err_cnt >= 3U) out->status_flags |= METER_FLAG_ERR_LM75;
 
   if (m->oc_active) {
     out->badge_code = METER_BADGE_OC;
+  } else if (m->op_active) {
+    out->badge_code = METER_BADGE_OP;
   } else if (m->ov_active) {
     out->badge_code = METER_BADGE_OV;
+  } else if (m->uv_active) {
+    out->badge_code = METER_BADGE_UV;
   } else if (m->ot_active) {
     out->badge_code = METER_BADGE_OT;
   } else {
@@ -224,7 +249,7 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   if (m->ina_err_cnt >= 3U || m->lm75_err_cnt >= 3U ||
       v_mv > 36000U || abs_i > 80000U || m->last_temp_01c > 800) {
     out->ui_state = METER_STATE_ERR;
-  } else if (m->ov_active || m->oc_active || m->ot_active) {
+  } else if (m->ov_active || m->uv_active || m->oc_active || m->op_active || m->ot_active) {
     out->ui_state = METER_STATE_CAU;
   } else {
     out->ui_state = METER_STATE_RUN;
@@ -242,4 +267,15 @@ void meter_get_snapshot_100ms(MeterEngine_t *m, MeterSnapshot_t *out) {
   } else {
     out->vp_pct = 0U;
   }
+}
+
+bool meter_should_buzz(uint16_t status_flags, uint8_t ui_state, uint8_t buzzer_flags) {
+  if ((buzzer_flags & BUZ_DIS_ALL) != 0U) return false;
+  if (ui_state == METER_STATE_ERR && (buzzer_flags & BUZ_DIS_ERR) == 0U) return true;
+  if ((status_flags & METER_FLAG_OV) != 0U && (buzzer_flags & BUZ_DIS_OV) == 0U) return true;
+  if ((status_flags & METER_FLAG_UV) != 0U && (buzzer_flags & BUZ_DIS_UV) == 0U) return true;
+  if ((status_flags & METER_FLAG_OC) != 0U && (buzzer_flags & BUZ_DIS_OC) == 0U) return true;
+  if ((status_flags & METER_FLAG_OP) != 0U && (buzzer_flags & BUZ_DIS_OP) == 0U) return true;
+  if ((status_flags & METER_FLAG_OT) != 0U && (buzzer_flags & BUZ_DIS_OT) == 0U) return true;
+  return false;
 }

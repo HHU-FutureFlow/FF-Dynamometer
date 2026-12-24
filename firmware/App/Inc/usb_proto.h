@@ -46,6 +46,7 @@
 #define USB_CMD_CFG_GET       0x20U
 #define USB_CMD_CFG_SET       0x21U
 #define USB_CMD_ENERGY_RESET  0x22U
+#define USB_CMD_BUZZER_TEST   0x23U
 #define USB_CMD_OTA_BEGIN     0x30U
 #define USB_CMD_OTA_DATA      0x31U
 #define USB_CMD_OTA_COMMIT    0x32U
@@ -67,6 +68,7 @@ typedef struct {
   void (*get_live)(MeterSnapshot_t *snap, uint32_t *uptime_100ms, uint8_t *keys_raw);
   void (*apply_cfg)(const DeviceConfig_t *cfg);
   void (*energy_reset)(void);
+  void (*buzzer_test)(uint8_t sound_id, uint8_t volume);
   void (*request_reset)(void);
   uint8_t uid96[12];
 } UsbProtoOps_t;

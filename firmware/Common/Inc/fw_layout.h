@@ -70,6 +70,15 @@
 #define BOOT_HOLD_SHORT        1U
 #define BOOT_HOLD_LONG         2U
 
+/* Buzzer alarm disable flags (offset 57; 0 = all enabled) */
+#define BUZ_DIS_ALL            (1U << 0) /* Master buzzer mute */
+#define BUZ_DIS_OV             (1U << 1) /* Mute over-voltage alarm */
+#define BUZ_DIS_UV             (1U << 2) /* Mute under-voltage alarm */
+#define BUZ_DIS_OC             (1U << 3) /* Mute over-current alarm */
+#define BUZ_DIS_OP             (1U << 4) /* Mute over-power alarm */
+#define BUZ_DIS_OT             (1U << 5) /* Mute over-temperature alarm */
+#define BUZ_DIS_ERR            (1U << 6) /* Mute hard/sensor ERR alarm */
+
 /* Firmware version constant */
 #define FW_VERSION_U32  0x00010401UL /* v1.4.1 */
 #define BL_VERSION_U16  0x0100U      /* v1.0 */
@@ -105,7 +114,11 @@ typedef struct __attribute__((packed)) {
   uint8_t  ui_anim_flags;
   uint8_t  anim_speed;
   uint8_t  boot_anim_hold;
-  uint8_t  reserved[9];
+  uint16_t uvp_mv;        /* Under-voltage alarm threshold in mV (0 = disabled) */
+  uint32_t opp_mw;        /* Over-power alarm threshold in mW (0 = disabled) */
+  uint8_t  buzzer_flags;  /* BUZ_DIS_* bitmask (0 = all enabled) */
+  uint8_t  buzzer_sound;  /* BUZ_SND_* preset ID (0..6) */
+  uint8_t  buzzer_volume; /* BUZ_VOL_* preset ID (0=std, 1=low, 2=high) */
   uint32_t crc32;
 } DeviceConfig_t;
 
@@ -120,6 +133,11 @@ typedef struct __attribute__((packed)) {
 _Static_assert(sizeof(OtaHeader_t) == 24U, "OtaHeader_t must be 24 bytes");
 _Static_assert(offsetof(OtaHeader_t, header_crc32) == 20U, "header_crc32 offset");
 _Static_assert(sizeof(DeviceConfig_t) == 64U, "DeviceConfig_t must be 64 bytes");
+_Static_assert(offsetof(DeviceConfig_t, uvp_mv) == 51U, "uvp_mv offset");
+_Static_assert(offsetof(DeviceConfig_t, opp_mw) == 53U, "opp_mw offset");
+_Static_assert(offsetof(DeviceConfig_t, buzzer_flags) == 57U, "buzzer_flags offset");
+_Static_assert(offsetof(DeviceConfig_t, buzzer_sound) == 58U, "buzzer_sound offset");
+_Static_assert(offsetof(DeviceConfig_t, buzzer_volume) == 59U, "buzzer_volume offset");
 _Static_assert(offsetof(DeviceConfig_t, crc32) == 60U, "crc32 offset");
 _Static_assert(sizeof(HistRecord_t) == 16U, "HistRecord_t must be 16 bytes");
 

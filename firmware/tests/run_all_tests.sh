@@ -23,6 +23,7 @@ run_test test_config_and_logger -DHOST_TEST -ICommon/Inc -IApp/Inc tests/test_co
 run_test test_meter_engine      -DHOST_TEST -ICommon/Inc -IApp/Inc tests/test_meter_engine.c App/Src/meter_engine.c
 run_test test_key_input         -DHOST_TEST -IApp/Inc tests/test_key_input.c App/Src/key_input.c
 run_test test_ui_format         -DUI_HOST_TEST -ICommon/Inc -IApp/Inc tests/test_ui_format.c App/Src/ui_frme.c
+run_test test_buzzer            -DHOST_TEST -IApp/Inc tests/test_buzzer.c App/Src/buzzer.c
 run_test test_usb_proto         -DHOST_TEST -ICommon/Inc -IApp/Inc tests/test_usb_proto.c App/Src/usb_proto.c App/Src/config_store.c App/Src/hist_logger.c Common/Src/fw_crc.c
 
-echo "ALL 7 HOST TEST SUITES PASSED"
+echo "ALL 8 HOST TEST SUITES PASSED"
