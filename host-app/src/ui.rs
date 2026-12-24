@@ -1196,6 +1196,8 @@ fn draw_logs(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
 
 fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let gap = 10.0;
+    let can_save = app.can_save_cfg();
+    let can_edit = app.can_edit_cfg();
     let top_bar = Rect::new(area.x, area.y, area.w, 46.0);
     g.draw_card(top_bar, 10.0, t);
     g.text(
@@ -1209,12 +1211,15 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     );
     let rx = top_bar.x + top_bar.w - 12.0;
     let status_max = (rx - 264.0 - (top_bar.x + 180.0)).max(0.0);
-    if !app.cfg_status.0.is_empty() && status_max >= 60.0 {
+    if app.connected && !can_save && status_max >= 60.0 {
+        let msg = app.cfg_version_status_label();
+        g.text(&msg, Rect::new(top_bar.x + 180.0, top_bar.y, status_max, top_bar.h), 11.5, 2, false, 0, t.err);
+    } else if !app.cfg_status.0.is_empty() && status_max >= 60.0 {
         let sc = match app.cfg_status.1 { 1 => t.ok, 2 => t.err, _ => t.text_muted };
         g.text(&app.cfg_status.0, Rect::new(top_bar.x + 180.0, top_bar.y, status_max, top_bar.h), 11.5, 1, false, 0, sc);
     }
-    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 8.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, app.connected);
-    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 8.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, true);
+    draw_button(app, g, t, Rect::new(rx - 82.0, top_bar.y + 8.0, 82.0, 30.0), "保存配置", Action::CfgSave, 402, 1, can_save);
+    draw_button(app, g, t, Rect::new(rx - 166.0, top_bar.y + 8.0, 76.0, 30.0), "恢复默认", Action::CfgDefaults, 401, 0, can_edit);
     draw_button(app, g, t, Rect::new(rx - 250.0, top_bar.y + 8.0, 76.0, 30.0), "读取配置", Action::CfgRead, 400, 0, app.connected);
 
     let cy = top_bar.y + top_bar.h + gap;
@@ -1288,7 +1293,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     for (i, (lbl, pos, act, key)) in toggles.iter().enumerate() {
         let yy = c3.y + 144.0 + i as f32 * 50.0;
         g.text(lbl, Rect::new(c3.x + 16.0, yy - 12.0, cw - 82.0, 24.0), 12.0, 0, false, 0, t.text_muted);
-        draw_toggle(app, g, t, c3.x + cw - 54.0, yy, *pos, *act, *key);
+        draw_toggle_en(app, g, t, c3.x + cw - 54.0, yy, *pos, *act, *key, can_edit);
     }
 
     // Row 2: Buzzer Alarm & Sound Effects (full width)
@@ -1311,7 +1316,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         4,
         app.connected,
     );
-    draw_toggle(app, g, t, cbz.x + cbz.w - 54.0, cbz.y + 19.5, app.tgl_buz.value, Action::CfgToggleBuzzerMaster, 471);
+    draw_toggle_en(app, g, t, cbz.x + cbz.w - 54.0, cbz.y + 19.5, app.tgl_buz.value, Action::CfgToggleBuzzerMaster, 471, can_edit);
     g.draw_line(cbz.x + 16.0, cbz.y + 38.0, cbz.x + cbz.w - 16.0, cbz.y + 38.0, t.border.with_a(0.75), 1.0);
 
     let bz_split_x = cbz.x + (cbz.w * 0.42).round();
@@ -1337,7 +1342,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         let sx = cbz.x + 16.0 + col * (sg_w + sg_gap);
         let sy = cbz.y + 92.0 + row * 46.0;
         g.text(lbl, Rect::new(sx, sy - 11.0, (sg_w - 42.0).max(36.0), 22.0), 11.5, 0, false, 0, buz_sub_col);
-        draw_toggle_en(app, g, t, sx + sg_w - 38.0, sy, *pos, Action::CfgToggleBuzzerFlag(*bit), *key, buz_en);
+        draw_toggle_en(app, g, t, sx + sg_w - 38.0, sy, *pos, Action::CfgToggleBuzzerFlag(*bit), *key, can_edit && buz_en);
     }
 
     // Right: Sound effect presets (7 items) + Volume (3 items)
@@ -1361,7 +1366,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             Action::CfgSetBuzzerSound(i as u8),
             480 + i as u32,
             if active { 4 } else { 0 },
-            true,
+            can_edit,
         );
     }
 
@@ -1387,7 +1392,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             Action::CfgSetBuzzerVolume(*mode),
             490 + i as u32,
             if active { 4 } else { 0 },
-            true,
+            can_edit,
         );
         vx += v_bw + 8.0;
     }
@@ -1404,7 +1409,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let boot_sub_col = if boot_en { t.text_muted } else { t.text_dim };
     g.draw_card(cb, 11.0, t);
     g.text("开机动画", Rect::new(cb.x + 16.0, cb.y + 9.0, cb.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
-    draw_toggle(app, g, t, cb.x + cb.w - 54.0, cb.y + 20.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433);
+    draw_toggle_en(app, g, t, cb.x + cb.w - 54.0, cb.y + 20.0, app.tgl_boot.value, Action::CfgToggleBootAnim, 433, can_edit);
     g.draw_line(cb.x + 16.0, cb.y + 36.0, cb.x + cb.w - 16.0, cb.y + 36.0, t.border.with_a(0.75), 1.0);
 
     let bh_y = cb.y + 52.0;
@@ -1429,7 +1434,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             Action::CfgSetBootHold(*mode),
             445 + idx as u32,
             if active { 4 } else { 0 },
-            boot_en,
+            can_edit && boot_en,
         );
         sx += seg_bw + 6.0;
     }
@@ -1446,7 +1451,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
     let ui_en = (app.cfg.ui_anim_flags & crate::protocol::ui_anim_flags::DIS_ALL) == 0;
     g.draw_card(cu, 11.0, t);
     g.text("界面过渡动画 (Astra)", Rect::new(cu.x + 16.0, cu.y + 9.0, cu.w - 110.0, 22.0), 13.0, 2, false, 0, t.text);
-    draw_toggle(app, g, t, cu.x + cu.w - 54.0, cu.y + 20.0, app.tgl_ui_anim.value, Action::CfgToggleUiAnimMaster, 450);
+    draw_toggle_en(app, g, t, cu.x + cu.w - 54.0, cu.y + 20.0, app.tgl_ui_anim.value, Action::CfgToggleUiAnimMaster, 450, can_edit);
     g.draw_line(cu.x + 16.0, cu.y + 36.0, cu.x + cu.w - 16.0, cu.y + 36.0, t.border.with_a(0.75), 1.0);
 
     let ui_items = [
@@ -1468,7 +1473,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
         let x0 = cu.x + 16.0 + col * (col_w + col_gap);
         let yy = cu.y + 52.0 + row * ui_step;
         g.text(lbl, Rect::new(x0, yy - 11.0, col_w - 50.0, 22.0), 11.5, 0, false, 0, ui_sub_col);
-        draw_toggle_en(app, g, t, x0 + col_w - 38.0, yy, *pos, *act, *key, ui_en);
+        draw_toggle_en(app, g, t, x0 + col_w - 38.0, yy, *pos, *act, *key, can_edit && ui_en);
     }
 
     let sp_y = cu.y + cu.h - 38.0;
@@ -1494,7 +1499,7 @@ fn draw_config(app: &mut App, g: &mut Gfx, t: &Theme, area: Rect) {
             Action::CfgSetAnimSpeed(*mode),
             460 + idx as u32,
             if active { 4 } else { 0 },
-            true,
+            can_edit,
         );
         ux += sp_bw + 6.0;
     }

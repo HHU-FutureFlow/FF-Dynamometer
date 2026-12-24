@@ -797,6 +797,9 @@ impl App {
                             self.wave_slow_points.clear();
                             self.wave_slow_div = 0;
                             self.last_toast_code = 0;
+                            if self.cfg_status.1 == 2 && self.cfg_status.0.contains("版本") {
+                                self.cfg_status = (String::new(), 0);
+                            }
                         }
                         need_paint = true;
                     }
@@ -832,12 +835,20 @@ impl App {
                 },
                 BgEvent::Info(Ok(info)) => {
                     self.device_info = Some(info);
+                    if let Err(msg) = self.cfg_version_check() {
+                        self.cfg_status = (self.cfg_version_status_label(), 2);
+                        self.push_toast(msg, 2);
+                    } else if self.cfg_status.1 == 2 && self.cfg_status.0.contains("版本") {
+                        self.cfg_status = (String::new(), 0);
+                    }
                     need_paint = true;
                 }
                 BgEvent::Info(Err(e)) => { self.push_toast(e, 2); need_paint = true; }
                 BgEvent::Config(Ok(cfg), notify) => {
                     self.apply_cfg(cfg, false);
-                    if notify {
+                    if !self.can_edit_cfg() {
+                        self.cfg_status = (self.cfg_version_status_label(), 2);
+                    } else if notify {
                         self.cfg_status = ("已读取".into(), 1);
                     }
                     need_paint = true;
@@ -1251,6 +1262,65 @@ impl App {
         self.tgl_buz_err.target = if b & bf::DIS_ERR == 0 { 1.0 } else { 0.0 };
     }
 
+    pub fn is_cfg_field(fid: FieldId) -> bool {
+        matches!(
+            fid,
+            FieldId::CfgShunt
+                | FieldId::CfgVg
+                | FieldId::CfgVo
+                | FieldId::CfgIg
+                | FieldId::CfgIo
+                | FieldId::CfgOvp
+                | FieldId::CfgUvp
+                | FieldId::CfgOcp
+                | FieldId::CfgOpp
+                | FieldId::CfgOtp
+                | FieldId::CfgVpMin
+                | FieldId::CfgVpMax
+        )
+    }
+
+    pub fn cfg_version_check(&self) -> Result<(), String> {
+        if !self.connected {
+            return Err("设备未连接".into());
+        }
+        let Some(info) = self.device_info.as_ref() else {
+            return Err("尚未获取设备固件版本，已禁止修改参数".into());
+        };
+        check_cfg_version_match(updater::SHELL_VERSION, &info.fw_version)
+    }
+
+    pub fn cfg_version_status_label(&self) -> String {
+        match self.device_info.as_ref() {
+            Some(info) => format!(
+                "版本不一致 ({} ≠ v{})，已锁定修改",
+                info.fw_version,
+                updater::normalize_semver(updater::SHELL_VERSION)
+                    .unwrap_or_else(|| updater::SHELL_VERSION.to_string())
+            ),
+            None => "未获取设备版本，已锁定修改".into(),
+        }
+    }
+
+    pub fn can_save_cfg(&self) -> bool {
+        self.cfg_version_check().is_ok()
+    }
+
+    pub fn can_edit_cfg(&self) -> bool {
+        !self.connected || self.can_save_cfg()
+    }
+
+    pub fn guard_cfg_edit(&mut self) -> bool {
+        if self.can_edit_cfg() {
+            return true;
+        }
+        if let Err(msg) = self.cfg_version_check() {
+            self.cfg_status = (self.cfg_version_status_label(), 2);
+            self.push_toast(msg, 2);
+        }
+        false
+    }
+
     pub fn read_cfg_from_fields(&self) -> DeviceConfig {
         DeviceConfig {
             shunt_uohm: self.field(FieldId::CfgShunt).parse::<u32>().unwrap_or(500).max(1),
@@ -1651,9 +1721,18 @@ impl App {
                     push_ev(&q, &ep, h, BgEvent::Config(r, true));
                 });
             }
-            Action::CfgDefaults => self.apply_cfg(default_config(), true),
+            Action::CfgDefaults => {
+                if !self.guard_cfg_edit() { return; }
+                self.apply_cfg(default_config(), true);
+            }
             Action::CfgSave => {
-                if !self.connected { return; }
+                if let Err(msg) = self.cfg_version_check() {
+                    if self.connected {
+                        self.cfg_status = (self.cfg_version_status_label(), 2);
+                    }
+                    self.push_toast(msg, 2);
+                    return;
+                }
                 let cfg = self.read_cfg_from_fields();
                 let encoded = protocol::encode_config(&cfg);
                 let ser = self.serial.clone();
@@ -1671,94 +1750,112 @@ impl App {
                 });
             }
             Action::CfgToggleRot => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.lcd_rotation = u8::from(self.cfg.lcd_rotation == 0);
                 self.tgl_rot.target = self.cfg.lcd_rotation as f32;
                 self.cfg_dirty = true;
             }
             Action::CfgToggleInv => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.lcd_invert = u8::from(self.cfg.lcd_invert == 0);
                 self.tgl_inv.target = self.cfg.lcd_invert as f32;
                 self.cfg_dirty = true;
             }
             Action::CfgToggleBgr => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.lcd_bgr = u8::from(self.cfg.lcd_bgr == 0);
                 self.tgl_bgr.target = self.cfg.lcd_bgr as f32;
                 self.cfg_dirty = true;
             }
             Action::CfgToggleBootAnim => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.boot_anim_disable = u8::from(self.cfg.boot_anim_disable == 0);
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgSetBootHold(v) => {
+                if !self.guard_cfg_edit() { return; }
                 if v <= protocol::boot_anim_hold::LONG {
                     self.cfg.boot_anim_hold = v;
                     self.cfg_dirty = true;
                 }
             }
             Action::CfgToggleUiAnimMaster => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_ALL;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiWipe => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_WIPE;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiPips => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_PIPS;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiChrome => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_CHROME;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiBars => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_BARS;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiSlide => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_SLIDE;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiList => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_LIST;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleUiToast => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.ui_anim_flags ^= protocol::ui_anim_flags::DIS_TOAST;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgSetAnimSpeed(v) => {
+                if !self.guard_cfg_edit() { return; }
                 if v <= protocol::anim_speed::SLOW {
                     self.cfg.anim_speed = v;
                     self.cfg_dirty = true;
                 }
             }
             Action::CfgToggleBuzzerMaster => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.buzzer_flags ^= protocol::buzzer_flags::DIS_ALL;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgToggleBuzzerFlag(bit) => {
+                if !self.guard_cfg_edit() { return; }
                 self.cfg.buzzer_flags ^= bit;
                 self.sync_anim_springs();
                 self.cfg_dirty = true;
             }
             Action::CfgSetBuzzerSound(v) => {
+                if !self.guard_cfg_edit() { return; }
                 if v <= protocol::buzzer_sound::HI_LO {
                     self.cfg.buzzer_sound = v;
                     self.cfg_dirty = true;
                 }
             }
             Action::CfgSetBuzzerVolume(v) => {
+                if !self.guard_cfg_edit() { return; }
                 if v <= protocol::buzzer_volume::HIGH {
                     self.cfg.buzzer_volume = v;
                     self.cfg_dirty = true;
@@ -1917,6 +2014,12 @@ impl App {
             Action::ManualSend => {
                 if !self.connected { return; }
                 let cmd = MANUAL_CMDS[self.manual_cmd_idx].0;
+                if cmd == protocol::cmd::CFG_SET {
+                    if let Err(msg) = self.cfg_version_check() {
+                        self.push_toast(msg, 2);
+                        return;
+                    }
+                }
                 let clean: String = self
                     .field(FieldId::ManualHex)
                     .chars()
@@ -1942,6 +2045,9 @@ impl App {
                 });
             }
             Action::FocusField(fid) => {
+                if Self::is_cfg_field(fid) && !self.guard_cfg_edit() {
+                    return;
+                }
                 self.active_field = Some(fid);
                 self.caret_blink = 0.0;
             }
@@ -2025,6 +2131,20 @@ fn push_ev(q: &Arc<Mutex<VecDeque<BgEvent>>>, pending: &Arc<AtomicBool>, hwnd: H
         unsafe {
             let _ = PostMessageW(Some(hwnd), WM_APP_EVENT, WPARAM(0), LPARAM(0));
         }
+    }
+}
+
+pub fn check_cfg_version_match(host_version: &str, fw_version: &str) -> Result<(), String> {
+    let host_ver = updater::normalize_semver(host_version)
+        .ok_or_else(|| format!("上位机版本号无效: {host_version}"))?;
+    let fw_ver = updater::normalize_semver(fw_version)
+        .ok_or_else(|| format!("设备固件版本格式无效: {fw_version}"))?;
+    if fw_ver == host_ver {
+        Ok(())
+    } else {
+        Err(format!(
+            "固件版本 (v{fw_ver}) 与上位机版本 (v{host_ver}) 不一致，已禁止修改参数"
+        ))
     }
 }
 
@@ -2245,5 +2365,16 @@ mod tests {
         let start = Instant::now();
         assert!(sleep_cancelable(&cancel, std::time::Duration::from_secs(5)));
         assert!(start.elapsed() < std::time::Duration::from_millis(100));
+    }
+
+    #[test]
+    fn cfg_version_match_requires_exact_semver() {
+        assert!(check_cfg_version_match("1.4.2", "v1.4.2").is_ok());
+        assert!(check_cfg_version_match("v1.4.2", "1.4.2").is_ok());
+        assert!(check_cfg_version_match("1.4.2", "v1.4.1").is_err());
+        assert!(check_cfg_version_match("1.4.2", "v1.5.0").is_err());
+        assert!(check_cfg_version_match("1.4.2", "v2.4.2").is_err());
+        assert!(check_cfg_version_match("1.4.2", "invalid").is_err());
+        assert!(check_cfg_version_match("invalid", "v1.4.2").is_err());
     }
 }

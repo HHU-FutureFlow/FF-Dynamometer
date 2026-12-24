@@ -246,8 +246,10 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             HOST.with(|c| {
                 if let Some(h) = c.borrow_mut().as_mut() {
                     if h.app.view == app::ViewId::Config && h.app.bl_slider_rect.contains(x, y) {
-                        h.app.dragging_bl = true;
-                        update_bl_slider(&mut h.app, x);
+                        if h.app.guard_cfg_edit() {
+                            h.app.dragging_bl = true;
+                            update_bl_slider(&mut h.app, x);
+                        }
                         request_paint(hwnd, h);
                         return;
                     }
@@ -497,19 +499,7 @@ extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 fn mark_field_dirty(app: &mut App, fid: FieldId) {
-    if matches!(
-        fid,
-        FieldId::CfgShunt
-            | FieldId::CfgVg
-            | FieldId::CfgVo
-            | FieldId::CfgIg
-            | FieldId::CfgIo
-            | FieldId::CfgOvp
-            | FieldId::CfgOcp
-            | FieldId::CfgOtp
-            | FieldId::CfgVpMin
-            | FieldId::CfgVpMax
-    ) {
+    if App::is_cfg_field(fid) {
         app.cfg_dirty = true;
     }
 }
